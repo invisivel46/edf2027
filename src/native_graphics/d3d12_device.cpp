@@ -295,9 +295,9 @@ void NativeD3D12Device::EndFrame() {
   lists.reserve(lists_.size()*2);
   for(size_t index=0;index<lists_.size();++index) {
     auto& list=lists_[index];
-    Require(preambles_[index]->Close(),"preamble close");
+    CloseOrExplain(preambles_[index].Get(),"preamble close");
     lists.push_back(preambles_[index].Get());
-    Require(list->Close(),"command list close");
+    CloseOrExplain(list.Get(),"command list close");
     lists.push_back(list.Get());
   }
   // Submitted together and in recorder order, so work recorded in parallel
@@ -322,6 +322,24 @@ void NativeD3D12Device::WaitIdle() {
   const uint64_t completed=fence_->GetCompletedValue();
   for(auto& ring:rings_) ring.Retire(completed);
   for(auto& views:views_) views->Retire(completed);
+}
+
+// Close reports only E_INVALIDARG for a list that recorded an invalid call; which call it
+// was is in the debug layer's queue. Throwing first would lose it (the periodic drain never
+// runs again), so it goes into the error, which reaches the log and the crash report
+// (GitHub #1). Without the debug layer the hint says how to get it.
+void NativeD3D12Device::CloseOrExplain(ID3D12GraphicsCommandList* list, const char* what) {
+  const HRESULT result=list->Close();
+  if(SUCCEEDED(result)) return;
+  char code[16];
+  std::snprintf(code,sizeof(code),"0x%08lx",static_cast<unsigned long>(result));
+  std::string text=std::string("D3D12 ")+what+" failed: "+code;
+  if(debug_layer_active_) {
+    for(const auto& message:DrainValidationErrors()) text+="\n  debug layer: "+message;
+  } else {
+    text+=" (start once with --edf_native_d3d12_debug_layer=true to have the cause logged)";
+  }
+  throw std::runtime_error(text);
 }
 
 std::vector<std::string> NativeD3D12Device::DrainValidationErrors() {

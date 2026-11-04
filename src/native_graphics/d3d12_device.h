@@ -165,6 +165,7 @@ class NativeD3D12Device {
   uint64_t descriptor_stalls() const { return descriptor_stalls_; }
 
  private:
+  void CloseOrExplain(ID3D12GraphicsCommandList* list, const char* what);
   void WaitForFence(uint64_t value);
   // Waits for the oldest frame still on the GPU. Returns false when nothing is
   // in flight, which is how a caller knows waiting again cannot help.
