@@ -21346,7 +21346,9 @@ loc_8224BBC8:
 	ctx.r7 = r7;
 	ctx.r8 = r8;
 	ctx.r9 = r9;
+	ctx.r11 = r11;
 	ctx.r30 = r30;
+	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_822DD1F8(ctx, base);

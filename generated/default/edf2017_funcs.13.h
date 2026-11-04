@@ -96,7 +96,6 @@ extern "C" EDF_FAST_CC void __fast_sub_822BADC8([[maybe_unused]] PPCContext& __r
 extern "C" EDF_FAST_CC void __fast_sub_822C0558([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r3, uint64_t a_r4, uint64_t a_r5, uint64_t a_r6, uint64_t a_r7, uint64_t a_r8, uint64_t a_r9);
 extern "C" EDF_FAST_CC void __fast_sub_822CB6A0([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r1, uint64_t a_r3, uint64_t a_r4, uint64_t a_r5, uint64_t a_r6);
 extern "C" EDF_FAST_CC void __fast_sub_822D4C30([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r3, uint64_t a_r4, uint64_t a_r7, uint64_t a_r8, uint64_t a_r9, uint64_t a_r10);
-extern "C" EDF_FAST_CC void __fast_sub_822DC1A8([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r3);
 extern "C" EDF_FAST_CC void __fast_sub_822E9E80([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r3, uint64_t a_r4);
 extern "C" EDF_FAST_CC void __fast_sub_822EF168([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r4, uint64_t a_r5, uint64_t a_r6);
 extern "C" EDF_FAST_CC void __fast_sub_822EF250([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base, uint64_t a_r1, uint64_t a_r3, uint64_t a_r5, uint64_t a_r6, uint64_t a_r10);
@@ -554,7 +553,6 @@ DECLARE_REX_FUNC(sub_824BE750);
 DECLARE_REX_FUNC(sub_824F6958);
 DECLARE_REX_FUNC(sub_825127F8);
 DECLARE_REX_FUNC(sub_825198D8);
-DECLARE_REX_FUNC(sub_82520FC0);
 DECLARE_REX_FUNC(sub_82521D38);
 DECLARE_REX_FUNC(sub_82522958);
 DECLARE_REX_FUNC(sub_825248C0);

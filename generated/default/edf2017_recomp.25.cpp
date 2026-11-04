@@ -21442,6 +21442,7 @@ loc_82229B20:
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r18 = r18;
 	ctx.r21 = r21;
 	ctx.r23 = r23;

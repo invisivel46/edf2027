@@ -39620,6 +39620,7 @@ DEFINE_REX_FUNC(sub_823B2128) {
 	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r7 = r7;
+	ctx.r11 = r11;
 	ctx.r24 = r24;
 	ctx.r29 = r29;
 	ctx.r31 = r31;
@@ -39667,6 +39668,7 @@ loc_823B217C:
 	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r7 = r7;
+	ctx.r11 = r11;
 	ctx.r24 = r24;
 	ctx.r29 = r29;
 	ctx.r31 = r31;
@@ -40353,6 +40355,7 @@ loc_823B2428:
 	ctx.r7 = r7;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r23 = r23;
 	ctx.r24 = r24;
 	ctx.r25 = r25;

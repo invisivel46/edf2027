@@ -19613,12 +19613,10 @@ extern "C" EDF_FAST_CC void __fast_sub_8222A500([[maybe_unused]] PPCContext& __r
 
 DEFINE_REX_FUNC(sub_8222A5A0) {
 	REX_FUNC_PROLOGUE();
-	PPCRegister r4 = ctx.r4;
 	// li r4,1
-	r4.s64 = 1;
+	ctx.r4.s64 = 1;
 	// b 0x82520fc0
-	ctx.r4 = r4;
-	sub_82520FC0(ctx, base);
+	ppc_longjmp(ctx.r3.u32, ctx.r4.s32);
 	return;
 }
 
@@ -26681,9 +26679,11 @@ loc_822C50A0:
 	ctx.r3 = r3;
 	ctx.r4 = r4;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r26 = r26;
 	ctx.r30 = r30;
 	ctx.r31 = r31;
+	ctx.cr0 = cr0;
 	ctx.lr = lr;
 	sub_822B6280(ctx, base);
 	r1 = ctx.r1;
@@ -37003,6 +37003,7 @@ DEFINE_REX_FUNC(sub_82394220) {
 	// bl 0x823b4748
 	lr = 0x82394240;
 	ctx.r1 = r1;
+	ctx.r12 = r12;
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.lr = lr;

@@ -35316,6 +35316,7 @@ DEFINE_REX_FUNC(sub_823719E8) {
 	ctx.r4 = r4;
 	ctx.r5 = r5;
 	ctx.r6 = r6;
+	ctx.r11 = r11;
 	ctx.r26 = r26;
 	ctx.r27 = r27;
 	ctx.r28 = r28;

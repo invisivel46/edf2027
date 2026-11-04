@@ -25582,28 +25582,20 @@ DEFINE_REX_FUNC(sub_822DB678) {
 
 DEFINE_REX_FUNC(sub_822DC308) {
 	REX_FUNC_PROLOGUE();
-	PPCRegister r3 = ctx.r3;
-	PPCRegister r4 = ctx.r4;
-	PPCRegister r10 = ctx.r10;
-	PPCRegister r11 = ctx.r11;
 	// mr r11,r3
-	r11.u64 = r3.u64;
+	ctx.r11.u64 = ctx.r3.u64;
 	// li r4,1
-	r4.s64 = 1;
+	ctx.r4.s64 = 1;
 	// addi r3,r11,1040
-	r3.s64 = r11.s64 + 1040;
+	ctx.r3.s64 = ctx.r11.s64 + 1040;
 	// lwz r10,36(r11)
-	r10.u64 = REX_LOAD_U32(r11.u32 + 36);
+	ctx.r10.u64 = REX_LOAD_U32(ctx.r11.u32 + 36);
 	// oris r10,r10,4096
-	r10.u64 = r10.u64 | 268435456;
+	ctx.r10.u64 = ctx.r10.u64 | 268435456;
 	// stw r10,36(r11)
-	REX_STORE_U32(r11.u32 + 36, r10.u32);
+	REX_STORE_U32(ctx.r11.u32 + 36, ctx.r10.u32);
 	// b 0x82520fc0
-	ctx.r3 = r3;
-	ctx.r4 = r4;
-	ctx.r10 = r10;
-	ctx.r11 = r11;
-	sub_82520FC0(ctx, base);
+	ppc_longjmp(ctx.r3.u32, ctx.r4.s32);
 	return;
 }
 

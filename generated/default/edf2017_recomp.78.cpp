@@ -18601,6 +18601,7 @@ loc_8222DFC8:
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.cr0 = cr0;
+	ctx.cr6 = cr6;
 	ctx.ctr = ctr;
 	ctx.lr = lr;
 	sub_8222C3A0(ctx, base);

@@ -37074,6 +37074,7 @@ loc_8239753C:
 	lr = 0x82397558;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.r29 = r29;
 	ctx.r30 = r30;
 	ctx.cr0 = cr0;
@@ -37106,6 +37107,7 @@ loc_8239753C:
 	lr = 0x8239756C;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.lr = lr;
 	sub_82371770(ctx, base);
 	r1 = ctx.r1;
@@ -37134,6 +37136,7 @@ loc_8239753C:
 	lr = 0x82397580;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.lr = lr;
 	sub_82371770(ctx, base);
 	r1 = ctx.r1;

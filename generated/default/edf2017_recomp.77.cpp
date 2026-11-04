@@ -26098,6 +26098,7 @@ loc_822B99AC:
 	lr = 0x822B99B4;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.r29 = r29;
 	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
@@ -26791,6 +26792,7 @@ loc_822B9C18:
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;

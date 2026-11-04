@@ -37545,10 +37545,14 @@ loc_822F918C:
 	// bl 0x822dc308
 	lr = 0x822F91A8;
 	ctx.r3 = r3;
+	ctx.r4 = r4;
 	ctx.r8 = r8;
 	ctx.r9 = r9;
+	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r20 = r20;
 	ctx.r25 = r25;
+	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.xer = xer;
 	ctx.lr = lr;
@@ -37603,11 +37607,14 @@ loc_822F91A8:
 	// bl 0x822dc308
 	lr = 0x822F91C4;
 	ctx.r3 = r3;
+	ctx.r4 = r4;
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r20 = r20;
 	ctx.r25 = r25;
+	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.xer = xer;
 	ctx.lr = lr;

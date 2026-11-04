@@ -27224,6 +27224,7 @@ loc_822C59C0:
 	ctx.r1 = r1;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r7 = r7;
 	ctx.r8 = r8;
@@ -27450,6 +27451,7 @@ loc_822C5A5C:
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
@@ -27707,6 +27709,7 @@ loc_822C5B04:
 	lr = 0x822C5B1C;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_822B6280(ctx, base);
@@ -27763,6 +27766,7 @@ loc_822C5B44:
 	lr = 0x822C5B50;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_822B6280(ctx, base);

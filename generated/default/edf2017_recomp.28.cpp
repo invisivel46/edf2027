@@ -34866,6 +34866,7 @@ loc_82372304:
 	lr = 0x82372310;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.r30 = r30;
 	ctx.cr0 = cr0;
 	ctx.xer = xer;
@@ -35938,6 +35939,7 @@ loc_8237242C:
 	// bl 0x82394360
 	lr = 0x8237257C;
 	ctx.r3 = r3;
+	ctx.r11 = r11;
 	ctx.lr = lr;
 	sub_82394360(ctx, base);
 	r1 = ctx.r1;
@@ -44294,6 +44296,7 @@ loc_8239EAE0:
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.cr0 = cr0;
+	ctx.cr6 = cr6;
 	ctx.xer = xer;
 	ctx.lr = lr;
 	sub_823AB240(ctx, base);
@@ -44341,12 +44344,14 @@ loc_8239EAF0:
 	// bl 0x8239c8f0
 	lr = 0x8239EAFC;
 	ctx.r3 = r3;
+	ctx.r4 = r4;
 	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r7 = r7;
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r15 = r15;
 	ctx.r16 = r16;
 	ctx.r18 = r18;
@@ -44363,6 +44368,7 @@ loc_8239EAF0:
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.cr0 = cr0;
+	ctx.cr6 = cr6;
 	ctx.xer = xer;
 	ctx.lr = lr;
 	sub_8239C8F0(ctx, base);
@@ -45636,6 +45642,7 @@ loc_8239EDB0:
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.cr0 = cr0;
+	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_823AB240(ctx, base);
 	r1 = ctx.r1;
@@ -45686,6 +45693,7 @@ loc_8239EDC0:
 	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r18 = r18;
 	ctx.r22 = r22;
 	ctx.r23 = r23;
@@ -45697,6 +45705,7 @@ loc_8239EDC0:
 	ctx.r30 = r30;
 	ctx.r31 = r31;
 	ctx.cr0 = cr0;
+	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_8239C8F0(ctx, base);
 	r1 = ctx.r1;

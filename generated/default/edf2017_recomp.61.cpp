@@ -18798,71 +18798,37 @@ loc_8220F224:
 
 DEFINE_REX_FUNC(sub_8222A498) {
 	REX_FUNC_PROLOGUE();
-	PPCRegister r1 = ctx.r1;
-	PPCRegister r3 = ctx.r3;
-	PPCRegister r4 = ctx.r4;
-	PPCRegister r11 = ctx.r11;
-	PPCRegister r12 = ctx.r12;
-	PPCRegister r31 = ctx.r31;
-	PPCRegister ctr = ctx.ctr;
-	uint64_t lr = ctx.lr;
 	uint32_t ea{};
 	// mflr r12
-	r12.u64 = lr;
+	ctx.r12.u64 = ctx.lr;
 	// stw r12,-8(r1)
-	REX_STORE_U32(r1.u32 + -8, r12.u32);
+	REX_STORE_U32(ctx.r1.u32 + -8, ctx.r12.u32);
 	// std r31,-16(r1)
-	REX_STORE_U64(r1.u32 + -16, r31.u64);
+	REX_STORE_U64(ctx.r1.u32 + -16, ctx.r31.u64);
 	// stwu r1,-96(r1)
-	ea = -96 + r1.u32;
-	REX_STORE_U32(ea, r1.u32);
-	r1.u32 = ea;
+	ea = -96 + ctx.r1.u32;
+	REX_STORE_U32(ea, ctx.r1.u32);
+	ctx.r1.u32 = ea;
 	// mr r31,r3
-	r31.u64 = r3.u64;
+	ctx.r31.u64 = ctx.r3.u64;
 	// lwz r11,0(r31)
-	r11.u64 = REX_LOAD_U32(r31.u32 + 0);
+	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 0);
 	// lwz r11,8(r11)
-	r11.u64 = REX_LOAD_U32(r11.u32 + 8);
+	ctx.r11.u64 = REX_LOAD_U32(ctx.r11.u32 + 8);
 	// mtctr r11
-	ctr.u64 = r11.u64;
+	ctx.ctr.u64 = ctx.r11.u64;
 	// bctrl 
-	lr = 0x8222A4BC;
-	ctx.r1 = r1;
-	ctx.r11 = r11;
-	ctx.r12 = r12;
-	ctx.r31 = r31;
-	ctx.ctr = ctr;
-	ctx.lr = lr;
-	REX_CALL_INDIRECT_FUNC(ctr.u32);
-	r1 = ctx.r1;
-	r3 = ctx.r3;
-	r4 = ctx.r4;
-	r11 = ctx.r11;
-	r12 = ctx.r12;
-	r31 = ctx.r31;
-	ctr = ctx.ctr;
-	lr = ctx.lr;
+	ctx.lr = 0x8222A4BC;
+	REX_CALL_INDIRECT_FUNC(ctx.ctr.u32);
 	// lwz r11,0(r31)
-	r11.u64 = REX_LOAD_U32(r31.u32 + 0);
+	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 0);
 	// li r4,1
-	r4.s64 = 1;
+	ctx.r4.s64 = 1;
 	// addi r3,r11,144
-	r3.s64 = r11.s64 + 144;
+	ctx.r3.s64 = ctx.r11.s64 + 144;
 	// bl 0x82520fc0
-	lr = 0x8222A4CC;
-	ctx.r3 = r3;
-	ctx.r4 = r4;
-	ctx.r11 = r11;
-	ctx.lr = lr;
-	sub_82520FC0(ctx, base);
-	r1 = ctx.r1;
-	r3 = ctx.r3;
-	r4 = ctx.r4;
-	r11 = ctx.r11;
-	r12 = ctx.r12;
-	r31 = ctx.r31;
-	ctr = ctx.ctr;
-	lr = ctx.lr;
+	ctx.lr = 0x8222A4CC;
+	ppc_longjmp(ctx.r3.u32, ctx.r4.s32);
 }
 
 DEFINE_REX_FUNC(sub_8222A848) {
@@ -24215,110 +24181,49 @@ DEFINE_REX_FUNC(sub_822B62CC) {
 
 DEFINE_REX_FUNC(sub_822B62D0) {
 	REX_FUNC_PROLOGUE();
-	PPCRegister r1 = ctx.r1;
-	PPCRegister r3 = ctx.r3;
-	PPCRegister r4 = ctx.r4;
-	PPCRegister r5 = ctx.r5;
-	PPCRegister r11 = ctx.r11;
-	PPCRegister r12 = ctx.r12;
-	PPCRegister r31 = ctx.r31;
-	PPCCRRegister cr0 = ctx.cr0;
-	PPCRegister ctr = ctx.ctr;
-	PPCXERRegister xer = ctx.xer;
-	uint64_t lr = ctx.lr;
 	uint32_t ea{};
 	// mflr r12
-	r12.u64 = lr;
+	ctx.r12.u64 = ctx.lr;
 	// stw r12,-8(r1)
-	REX_STORE_U32(r1.u32 + -8, r12.u32);
+	REX_STORE_U32(ctx.r1.u32 + -8, ctx.r12.u32);
 	// std r31,-16(r1)
-	REX_STORE_U64(r1.u32 + -16, r31.u64);
+	REX_STORE_U64(ctx.r1.u32 + -16, ctx.r31.u64);
 	// stwu r1,-176(r1)
-	ea = -176 + r1.u32;
-	REX_STORE_U32(ea, r1.u32);
-	r1.u32 = ea;
+	ea = -176 + ctx.r1.u32;
+	REX_STORE_U32(ea, ctx.r1.u32);
+	ctx.r1.u32 = ea;
 	// mr r5,r4
-	r5.u64 = r4.u64;
+	ctx.r5.u64 = ctx.r4.u64;
 	// addi r4,r1,80
-	r4.s64 = r1.s64 + 80;
+	ctx.r4.s64 = ctx.r1.s64 + 80;
 	// mr r31,r3
-	r31.u64 = r3.u64;
+	ctx.r31.u64 = ctx.r3.u64;
 	// bl 0x822b6178
-	lr = 0x822B62F0;
-	ctx.r1 = r1;
-	ctx.r4 = r4;
-	ctx.r5 = r5;
-	ctx.r12 = r12;
-	ctx.r31 = r31;
-	ctx.lr = lr;
+	ctx.lr = 0x822B62F0;
 	sub_822B6178(ctx, base);
-	r1 = ctx.r1;
-	r3 = ctx.r3;
-	r4 = ctx.r4;
-	r5 = ctx.r5;
-	r11 = ctx.r11;
-	r12 = ctx.r12;
-	r31 = ctx.r31;
-	cr0 = ctx.cr0;
-	ctr = ctx.ctr;
-	xer = ctx.xer;
-	lr = ctx.lr;
 	// lwz r11,320(r31)
-	r11.u64 = REX_LOAD_U32(r31.u32 + 320);
+	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 320);
 	// cmplwi r11,0
-	cr0.compare<uint32_t>(r11.u32, 0, xer);
+	ctx.cr0.compare<uint32_t>(ctx.r11.u32, 0, ctx.xer);
 	// beq 0x822b630c
-	if (cr0.eq) goto loc_822B630C;
+	if (ctx.cr0.eq) goto loc_822B630C;
 	// addi r4,r1,80
-	r4.s64 = r1.s64 + 80;
+	ctx.r4.s64 = ctx.r1.s64 + 80;
 	// mr r3,r31
-	r3.u64 = r31.u64;
+	ctx.r3.u64 = ctx.r31.u64;
 	// mtctr r11
-	ctr.u64 = r11.u64;
+	ctx.ctr.u64 = ctx.r11.u64;
 	// bctrl 
-	lr = 0x822B630C;
-	ctx.r3 = r3;
-	ctx.r4 = r4;
-	ctx.r11 = r11;
-	ctx.cr0 = cr0;
-	ctx.ctr = ctr;
-	ctx.lr = lr;
-	REX_CALL_INDIRECT_FUNC(ctr.u32);
-	r1 = ctx.r1;
-	r3 = ctx.r3;
-	r4 = ctx.r4;
-	r5 = ctx.r5;
-	r11 = ctx.r11;
-	r12 = ctx.r12;
-	r31 = ctx.r31;
-	cr0 = ctx.cr0;
-	ctr = ctx.ctr;
-	xer = ctx.xer;
-	lr = ctx.lr;
+	ctx.lr = 0x822B630C;
+	REX_CALL_INDIRECT_FUNC(ctx.ctr.u32);
 loc_822B630C:
 	// li r4,1
-	r4.s64 = 1;
+	ctx.r4.s64 = 1;
 	// mr r3,r31
-	r3.u64 = r31.u64;
+	ctx.r3.u64 = ctx.r31.u64;
 	// bl 0x82520fc0
-	lr = 0x822B6318;
-	ctx.r3 = r3;
-	ctx.r4 = r4;
-	ctx.r11 = r11;
-	ctx.cr0 = cr0;
-	ctx.lr = lr;
-	sub_82520FC0(ctx, base);
-	r1 = ctx.r1;
-	r3 = ctx.r3;
-	r4 = ctx.r4;
-	r5 = ctx.r5;
-	r11 = ctx.r11;
-	r12 = ctx.r12;
-	r31 = ctx.r31;
-	cr0 = ctx.cr0;
-	ctr = ctx.ctr;
-	xer = ctx.xer;
-	lr = ctx.lr;
+	ctx.lr = 0x822B6318;
+	ppc_longjmp(ctx.r3.u32, ctx.r4.s32);
 }
 
 DEFINE_REX_FUNC(sub_822B69A8) {
@@ -24785,6 +24690,7 @@ loc_822B9D04:
 	ctx.r3 = r3;
 	ctx.r4 = r4;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.r25 = r25;
 	ctx.r26 = r26;
 	ctx.r31 = r31;
@@ -25071,6 +24977,7 @@ loc_822B9DD8:
 	ctx.r8 = r8;
 	ctx.r9 = r9;
 	ctx.r10 = r10;
+	ctx.r11 = r11;
 	ctx.cr0 = cr0;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
@@ -25518,6 +25425,7 @@ loc_822B9F88:
 	lr = 0x822B9F98;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.cr6 = cr6;
 	ctx.lr = lr;
 	sub_822B6280(ctx, base);

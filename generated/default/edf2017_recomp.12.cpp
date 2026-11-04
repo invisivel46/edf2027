@@ -40371,10 +40371,12 @@ loc_823A0034:
 	// bl 0x823babe8
 	lr = 0x823A0040;
 	ctx.r3 = r3;
+	ctx.r4 = r4;
 	ctx.r5 = r5;
 	ctx.r6 = r6;
 	ctx.r8 = r8;
 	ctx.r9 = r9;
+	ctx.r11 = r11;
 	ctx.r15 = r15;
 	ctx.r20 = r20;
 	ctx.r21 = r21;

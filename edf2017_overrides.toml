@@ -1,4 +1,15 @@
 # Manual analysis overrides for EDF 2017 (function starts known from the XenonRecomp analysis that ReXGlue missed)
+
+# The guest CRT's _setjmp / longjmp. The game's libjpeg wrapper (sub_8222C3A0) calls setjmp
+# before decoding, and its error_exit (sub_8222A498) longjmps back to it. Recompiled as
+# ordinary code, the guest longjmp only reloaded the saved registers into the context and
+# then RETURNED into the libjpeg frames, which resumed with the setjmp-time registers:
+# read_markers (sub_822B8948) then read unread_marker through a NULL `this` (guest 0x1A4).
+# That was the Mission 17 crash (GitHub #2, #3, #5). Naming them makes the codegen emit
+# ppc_setjmp / ppc_longjmp, a real host setjmp/longjmp keyed by the guest jmp_buf address.
+setjmp_address = 0x82521200
+longjmp_address = 0x82520FC0
+
 [functions]
 0x820B8D20 = { name = "sub_820B8D20" }
 0x820DB1D0 = { name = "sub_820DB1D0" }

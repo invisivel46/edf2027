@@ -29665,6 +29665,7 @@ loc_822B95FC:
 	ctx.r1 = r1;
 	ctx.r3 = r3;
 	ctx.r4 = r4;
+	ctx.r11 = r11;
 	ctx.r24 = r24;
 	ctx.r25 = r25;
 	ctx.r26 = r26;
