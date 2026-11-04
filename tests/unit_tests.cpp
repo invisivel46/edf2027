@@ -361,7 +361,7 @@ void TestNativeKbm() {
   CHECK(std::string_view(edf::kKeyActions[static_cast<size_t>(Action::kNextWeapon)].cvar) == "kbm_next_weapon");
   CHECK(std::string_view(edf::kKeyActions[static_cast<size_t>(Action::kRightStickPress)].cvar) == "kbm_rstick_press");
   CHECK(std::string_view(edf::kKeyActions[static_cast<size_t>(Action::kMenuRight)].cvar) == "kbm_menu_right");
-  CHECK(std::string_view(edf::kKeyActions[static_cast<size_t>(Action::kBack)].cvar) == "kbm_back");
+  CHECK(std::string_view(edf::kKeyActions[static_cast<size_t>(Action::kPadY)].cvar) == "kbm_pad_y");
 
   // Binds: unknown names are dropped, and a bind needs only the modifiers it names.
   CHECK(ParseBind("", &TestKeyCode).empty());

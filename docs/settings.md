@@ -138,9 +138,9 @@ which is selected for player 1.
 | W A S D | Move | Mouse | Aim |
 | Left mouse / X | Fire | Right mouse / Z | Weapon zoom |
 | Space | Jump / roll, confirm in menus | Middle mouse / Q | Next weapon |
-| E | Enter vehicle (pad Y) | Backspace | Cancel in menus (pad B) |
+| E | Enter / exit vehicle (pad Back) | Backspace | Cancel in menus (pad B) |
 | Arrows | Menu navigation (d-pad) | R | Pad X |
-| Enter | Start: title screen, pause | Tab | Back: retire |
+| Enter / Esc | Start: title screen, pause menu | Tab | Pad Y |
 | F / C | Stick press (L3 / R3) | G | Reload (optional, see below) |
 
 - Mouse sensitivity 1.0 turns 0.05° per mouse count. A zoomed weapon divides
@@ -185,8 +185,10 @@ controller button:
 - When it is off, the key and the button do nothing, and every button reaches
   the game as before.
 
-Press **Escape** at any time outside the F1 menu to quit the game. It cannot
-be rebound.
+**Escape** opens the game's pause menu (it is a default key for Start, so it
+can be rebound under *Start*). It closes the F1 menu or the console first when
+one is open. To quit, use **Quit game** in the F1 menu footer (it asks for a
+second click) or close the window.
 
 ## Command line (optional)
 

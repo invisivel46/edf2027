@@ -54,6 +54,12 @@ should work too.
 Settings are saved to `%APPDATA%\edf2027\edf2027.toml`; delete it to run setup
 again.
 
+Saves are in `%APPDATA%\edf2027\<profile>\445007D3\00000001\EDFXSave\`
+(`<profile>` is a 16-digit hex folder such as `B13EBABEBABEBABE`). The layout is
+Xenia's, so a Xenia save can be carried over: start the game once and save, then
+close it and copy `EDFXSave` from Xenia's `content\<profile>\445007D3\00000001\`
+over this one. Saves are not imported automatically.
+
 ## Settings and keys
 
 ![The F1 menu, Graphics section](docs/media/menu-graphics.jpg)
@@ -64,7 +70,7 @@ again.
 | **F2** | Performance overlay |
 | **`** | Console ([docs/console.md](docs/console.md)) |
 | **F4** / **F3** / **F9** | ReXGlue settings / debug overlay / log console |
-| **Esc** | Quit |
+| **Esc** | Pause menu (Start). Quit from F1 > *Quit game* |
 
 ![Performance menu](docs/media/menu-performance.jpg)
 

@@ -98,7 +98,7 @@ enum class Action : uint8_t {
   kFire, kZoom, kJump, kNextWeapon,
   kVehicle, kPadX, kCancel, kLeftStickPress, kRightStickPress,
   kMenuUp, kMenuDown, kMenuLeft, kMenuRight,
-  kStart, kBack,
+  kStart, kPadY,
   kReload,  // synthetic: presses no pad control; manual_reload.h, only with edf_manual_reload on
   kCount
 };
@@ -151,13 +151,15 @@ inline ChannelFrame BuildChannelFrame(const ActionState& actions, const Technica
     // Menus confirm on A, and the Technical soldier never reads A, so one key does both.
     press(frame, PadControl::kA);
   }
-  if (on(Action::kVehicle)) press(frame, PadControl::kY);
+  // EDF 2017 boards and leaves vehicles on Back (GitHub #3: E, which pressed Y, did nothing
+  // and Tab, then Back, got players into the tank). Y keeps a key of its own below.
   if (on(Action::kPadX)) press(frame, PadControl::kX);
   if (on(Action::kCancel)) press(frame, PadControl::kB);
   if (on(Action::kLeftStickPress)) press(frame, PadControl::kLeftThumb);
   if (on(Action::kRightStickPress)) press(frame, PadControl::kRightThumb);
   frame.start = on(Action::kStart);
-  frame.back = on(Action::kBack);
+  frame.back = on(Action::kVehicle);
+  if (on(Action::kPadY)) press(frame, PadControl::kY);
   return frame;
 }
 

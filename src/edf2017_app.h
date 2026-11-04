@@ -386,13 +386,16 @@ class Edf2017App : public rex::ReXApp {
         return;
       }
       // With the menu open, Escape resumes (unless ImGui has a popup or an edit to
-      // cancel first); otherwise it quits, as before.
+      // cancel first).
       if (auto* settings = edf::SettingsDialog::Current()) {
         if (settings->WantsEscapeToClose()) settings->Dismiss();
         return;
       }
-      window()->RequestClose();
-      return;
+      // Otherwise it belongs to the game: it is a default key for Start (kbm_start), which
+      // opens the in-game pause menu, as Escape does across the series. It used to quit at
+      // once with no confirmation (GitHub #4); quitting is now F1 > Quit game, or closing
+      // the window.
+      event.set_handled(false);
     }
     rex::ui::ProcessKeyEvent(event);
   }
@@ -460,6 +463,9 @@ class Edf2017App : public rex::ReXApp {
       }
     };
     hooks.on_restart = [this]() { return RestartApplication(); };
+    hooks.on_quit = [context = &app_context(), this]() {
+      context->CallInUIThreadDeferred([this] { if (window()) window()->RequestClose(); });
+    };
     hooks.physical_height = [this]() { return PhysicalHeight(); };
     hooks.resize_window = [this](int width, int height) { ResizeWindow(width, height); };
     hooks.game_running = [this]() { return booted_; };
@@ -614,7 +620,10 @@ class Edf2017App : public rex::ReXApp {
   static std::string RendererAdvice() {
     return "\n\nThis port needs a GPU and driver with Direct3D 12 (feature level 11_0). Update the graphics driver "
            "and try again; if the GPU was lost or hung, closing other GPU-heavy programs or lowering the frame-rate "
-           "cap can help.";
+           "cap can help."
+           "\n\nIf it keeps happening, the Direct3D 11 renderer usually still works: F1 > Graphics > Graphics API "
+           "> Direct3D 11 (fallback), or start once with --edf_native_scene_backend=d3d11 --edf_native_backend=d3d11. "
+           "Reporting it with the log attached helps us fix the Direct3D 12 path.";
   }
 
   std::filesystem::path config_path_;

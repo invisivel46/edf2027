@@ -56,6 +56,7 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   struct Hooks {
     std::function<void()> on_close;                 // after the menu is gone (resume, boot)
     std::function<bool()> on_restart;               // relaunch the game; false if it failed
+    std::function<void()> on_quit;                  // close the game (Escape no longer does)
     std::function<float()> physical_height;         // the window's height in physical pixels
     std::function<void(int, int)> resize_window;    // live resize (windowed mode only)
     std::function<bool()> game_running;             // false before boot (--settings)
@@ -405,6 +406,26 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     if (ImGui::Button(reset_label.c_str(), ImVec2(0, button_h))) ResetSection(section_);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
       ImGui::SetTooltip("Put every setting on this page back to its default.");
+    if (hooks_.on_quit) {
+      // Two clicks: the first arms it, so a stray click cannot end a mission.
+      ImGui::SameLine();
+      const char* quit_label = quit_armed_ ? "Click again to quit" : "Quit game";
+      if (quit_armed_) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.25f, 0.22f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.30f, 0.26f, 1.0f));
+      }
+      const bool clicked = ImGui::Button(quit_label, ImVec2(0, button_h));
+      if (quit_armed_) ImGui::PopStyleColor(2);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        ImGui::SetTooltip("Close EDF2027. Unsaved mission progress is lost.");
+      if (clicked) {
+        if (quit_armed_) {
+          Save();
+          hooks_.on_quit();
+        }
+        quit_armed_ = !quit_armed_;
+      }
+    }
 
     // Right side: restart status, or the focused setting's help, or where settings go.
     const int pending = Staged().Count(&Get);
@@ -1407,6 +1428,7 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   int section_ = 0;
   bool focus_request_ = false;
   bool pad_connected_ = false;
+  bool quit_armed_ = false;       // Quit game clicked once; the next click quits
   bool popup_or_active_ = false;  // last frame: Escape/B belong to ImGui, not to closing
   bool restart_failed_ = false;
   bool custom_window_ = false, custom_render_ = false;

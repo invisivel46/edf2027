@@ -340,6 +340,10 @@ void MergeIntoDevice(uint8_t* base, uint32_t device) {
 // The unit input snapshot (object +928..+1011) and the soldier fields the aim update reads.
 constexpr uint32_t kUnitProfile = 400, kUnitPlayer = 492, kUnitInputDisabled = 624;
 constexpr uint32_t kUnitTurnInput = 936, kUnitPitchInput = 940, kUnitYaw = 1316, kUnitPitch = 1312;
+// The ridden-vehicle pointer (non-null while mounted). The aim update itself tests it at
+// 0x820DC8C0 and, when set, branches past the on-foot turn/pitch: the vehicle aims from the
+// right stick instead.
+constexpr uint32_t kUnitRiddenVehicle = 1768;
 
 void InjectAim(uint8_t* base, uint32_t unit) {
   if (!unit || !REXCVAR_GET(edf_kbm_mouse_look)) return;
@@ -364,6 +368,11 @@ void InjectAim(uint8_t* base, uint32_t unit) {
   if (base[unit + kUnitInputDisabled]) return;
   const uint32_t profile = Load32(base, unit + kUnitProfile);
   if (!profile || Load32(base, profile + kProfileControlType) != kControlTypeTechnical) return;
+  // Mounted: the update still runs every tick but ignores the on-foot inputs. Not counting
+  // it as an aim lets the router fall back to the right stick after its grace polls, which
+  // is what turns a turret and raises a barrel (GitHub #3: the mouse did nothing in vehicles,
+  // because these ticks kept collecting the motion and dropping it).
+  if (Load32(base, unit + kUnitRiddenVehicle) != 0) return;
 
   PlayerAimed();
   float dx, dy;

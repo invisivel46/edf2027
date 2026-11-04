@@ -41,7 +41,7 @@ struct KeyAction {
   X(kbm_zoom, "Weapon zoom", "Combat", "Z") \
   X(kbm_jump, "Jump / roll, menu confirm", "Combat", "Space") \
   X(kbm_next_weapon, "Next weapon", "Combat", "Q") \
-  X(kbm_vehicle, "Enter vehicle (pad Y)", "Combat", "E") \
+  X(kbm_vehicle, "Enter / exit vehicle (pad Back)", "Combat", "E") \
   X(kbm_pad_x, "Pad X", "Combat", "R") \
   X(kbm_cancel, "Menu cancel (pad B)", "Combat", "Backspace") \
   X(kbm_lstick_press, "Left stick press", "Combat", "F") \
@@ -50,8 +50,8 @@ struct KeyAction {
   X(kbm_menu_down, "Menu down", "Menus", "Down") \
   X(kbm_menu_left, "Menu left", "Menus", "Left") \
   X(kbm_menu_right, "Menu right", "Menus", "Right") \
-  X(kbm_start, "Start (title screen, pause)", "System", "Return") \
-  X(kbm_back, "Back (retire)", "System", "Tab") \
+  X(kbm_start, "Start (title screen, pause)", "System", "Return,Escape") \
+  X(kbm_pad_y, "Pad Y", "System", "Tab") \
   X(kbm_reload, "Reload (manual reload, not in original game)", "Optional", "G")
 
 // The keyboard bindings this port exposes, in display order, which is also the order of
@@ -88,13 +88,13 @@ inline constexpr MouseTarget kMouseTargets[] = {
     {"zoom", "Weapon zoom", 5},
     {"jump", "Jump / roll, menu confirm", 6},
     {"next_weapon", "Next weapon", 7},
-    {"vehicle", "Enter vehicle (pad Y)", 8},
+    {"vehicle", "Enter / exit vehicle (pad Back)", 8},
     {"pad_x", "Pad X", 9},
     {"cancel", "Menu cancel (pad B)", 10},
     {"lstick_press", "Left stick press", 11},
     {"rstick_press", "Right stick press", 12},
     {"start", "Start (title screen, pause)", 17},
-    {"back", "Back (retire)", 18},
+    {"pad_y", "Pad Y", 18},
     {"reload", "Reload (manual reload, not in original game)", 19},
 };
 
