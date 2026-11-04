@@ -10,7 +10,7 @@ include(CTest)
 # The release version: the one place it lives. The game shows it (with the git commit,
 # tools/write-version.cmake) in its log and F1 menu, and package_release names the zip
 # after it.
-set(EDF2027_VERSION 0.3.0-beta)
+set(EDF2027_VERSION 0.3.1-beta)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
