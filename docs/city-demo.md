@@ -28,6 +28,7 @@ map override. It reports a clear error if the supplied Map01 has a different
 layout.
 The red-ant trap is a structured Map Lab zone wave with a 35-unit radius. It
 arms when Mission 1 starts, while the four timed waves continue normally.
+Either live player can spring it in Cooperative Play.
 Its trigger is packaged and script-checked; reaching that intersection in a
 manual game session still needs a playtest.
 

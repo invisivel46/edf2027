@@ -725,11 +725,14 @@ bool GameInMission(EngineFrame& frame) {
 
 bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius) {
   const GuestMemory m(frame.base);
-  const uint32_t player = FindPlayer(m);
-  if (!player) return false;
-  const Vec3 position = Position(m, player);
-  const double dx = double(position.x) - x, dz = double(position.z) - z;
-  return dx * dx + dz * dz <= double(radius) * radius;
+  for (const uint32_t object : FactionObjects(m, 0)) {
+    if (m.ClassName(object) != "clPlayerObject" || m.U8(object + 624)) continue;
+    const Vec3 position = Position(m, object);
+    if (!std::isfinite(position.x) || !std::isfinite(position.z)) continue;
+    const double dx = double(position.x) - x, dz = double(position.z) - z;
+    if (dx * dx + dz * dz <= double(radius) * radius) return true;
+  }
+  return false;
 }
 
 int GameEnemyCount(EngineFrame& frame) {

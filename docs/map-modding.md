@@ -35,8 +35,8 @@ this wave near player**, then set **Area radius**. Map Lab arms these waves as
 independent `whennear` events immediately after the mission guard, before any
 timed waves begin. Their canvas dots and circles move together. They appear as
 **Zone** in the placements list and **Area** in the timeline; timeline dragging
-is disabled because they have no start time. A zone wave cannot also use a delay
-or `waitclear`.
+is disabled because they have no start time. Either live player can trigger a
+zone in Cooperative Play. A zone wave cannot also use a delay or `waitclear`.
 An automated Map Lab project reached Mission 1 with a structured zone and a
 five-second timed wave. The zone created three ants at tick 5231; the timed
 wave created one spider at tick 5531, both with zero spawn failures. See
@@ -48,15 +48,15 @@ local diagnostic log is
 For location-triggered events, enter X and Z in the inspector and choose
 **Insert zone**. It adds `waitnear X Z radius` at the script cursor; put a
 `spawn` or other console command on the following line. The canvas previews
-these areas as green circles. The script continues when player 1 enters the
+these areas as green circles. The script continues when any live player enters the
 area. Script lines run in order, after the timed placements. The
 [console reference](console.md) lists the commands.
 **Area wave** inserts both a `waitnear` trigger and a fixed-coordinate `spawn`
 line using the type, count, and X/Y/Z fields in the inspector. Choose a radius
-in the dialog. The wave runs when player 1 enters the circle.
+in the dialog. The wave runs when any live player enters the circle.
 **Insert script area wave** inserts a one-line `whennear` event in the freeform
 script field. It lets later
-script lines run while that circle waits for player 1, so several locations can
+script lines run while that circle waits for any live player, so several locations can
 arm waves at the same time. The canvas draws these one-shot zones in orange.
 Map Lab can drag their center dots and checks the nested `spawn` arguments.
 In an automated Mission 1 run, two events armed at tick 5231, both fired on

@@ -90,6 +90,11 @@ controller remapping and menu input routing still run after the remote state is
 inserted. After the 500 ms timeout, a client that restarts with sequence zero
 can reconnect using the same session token.
 
+Map Lab `waitnear` and `whennear` zones check every live player object, so either
+co-op player can trigger a custom map wave. This native change builds; a targeted
+two-player game check could not navigate into a mission on the locked desktop,
+so that trigger path still needs an in-game playtest.
+
 ## Current limits
 
 - LAN video is JPEG at 15 FPS by default. Audio is uncompressed 48 kHz stereo
