@@ -57,6 +57,11 @@ Connect an XInput-compatible controller to the second PC. Open the mod loader
 join command copied by the host, choose the controller slot, then click **Join**.
 The guest client opens its own video and audio window. The invitation is used
 for that session and is not saved in loader preferences.
+The window reports **Video**, **Audio**, and **Controller** separately. Video
+and audio reconnect if the host stream closes and returns; player 2 input is
+sent only after the guest receives a video frame. If the chosen XInput slot has
+no controller, the Controller line says which slot to connect. Closing the
+guest window stops all three channels.
 
 The command-line client is also available:
 
