@@ -10,27 +10,44 @@ from tkinter import filedialog, messagebox, ttk
 
 from game_launch import launch_game
 from lan_session import LanHostSession, join_command, lan_address, launch_lan_host
+from mod_loader_prefs import LoaderPreferences, load_preferences, preference_path, save_preferences
 from mod_manager import Mod, combine_scripts, discover_mods, preview_assets, resolve_selected_mods, stage_mods
 
 
 class ModLoader(tk.Toplevel):
-    def __init__(self, parent: tk.Misc, game_root: Path | None = None) -> None:
+    def __init__(self, parent: tk.Misc, game_root: Path | None = None,
+                 preferences_file: Path | None = None) -> None:
         super().__init__(parent)
         self.title("EDF2027 Mod Loader")
         self.geometry("850x620")
         self.minsize(680, 480)
-        self.game_var = tk.StringVar(value=str(game_root or ""))
-        self.mods_var = tk.StringVar()
-        self.exe_var = tk.StringVar()
+        self.preferences_file = preferences_file or preference_path()
+        saved = load_preferences(self.preferences_file)
+        self.game_var = tk.StringVar(value=str(game_root or saved.game_root))
+        self.mods_var = tk.StringVar(value=saved.mods_folder)
+        self.exe_var = tk.StringVar(value=saved.executable)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         self.output_var = tk.StringVar(value=str(Path.home() / "AppData" / "Local" /
                                             "edf2027" / "mod_staging" / stamp))
         self.status_var = tk.StringVar(value="Choose your game folder and a mods folder.")
         self.mods: list[Mod] = []
-        self.enabled: set[str] = set()
+        self.enabled: set[str] = set(saved.enabled)
+        self.saved_order = saved.order
         self.busy = False
         self.lan_session: LanHostSession | None = None
         self._build()
+        if self.mods_var.get() and Path(self.mods_var.get()).is_dir():
+            self.scan()
+
+    def _save_preferences(self) -> None:
+        self.saved_order = tuple(mod.id for mod in self.mods)
+        try:
+            save_preferences(LoaderPreferences(
+                self.game_var.get(), self.mods_var.get(), self.exe_var.get(),
+                tuple(mod.id for mod in self.mods if mod.id in self.enabled),
+                self.saved_order), self.preferences_file)
+        except OSError as error:
+            self.status_var.set(f"Could not save loader preferences: {error}")
 
     def _build(self) -> None:
         frame = ttk.Frame(self, padding=12)
@@ -82,6 +99,8 @@ class ModLoader(tk.Toplevel):
             variable.set(chosen)
             if variable is self.mods_var:
                 self.scan()
+            else:
+                self._save_preferences()
 
     def scan(self) -> None:
         try:
@@ -90,8 +109,11 @@ class ModLoader(tk.Toplevel):
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot scan mods", str(error), parent=self)
             return
+        order = {mod_id: index for index, mod_id in enumerate(self.saved_order)}
+        self.mods.sort(key=lambda mod: order.get(mod.id, len(order)))
         self.enabled.intersection_update({mod.id for mod in self.mods})
         self.refresh()
+        self._save_preferences()
         self.status_var.set(f"Found {len(self.mods)} mod packs")
 
     def refresh(self) -> None:
@@ -131,6 +153,7 @@ class ModLoader(tk.Toplevel):
         else:
             self.enabled.add(mod_id)
         self.refresh()
+        self._save_preferences()
 
     def preview(self) -> None:
         try:
@@ -161,6 +184,7 @@ class ModLoader(tk.Toplevel):
             return
         self.mods[index], self.mods[other] = self.mods[other], self.mods[index]
         self.refresh()
+        self._save_preferences()
 
     def run(self, launch: bool, lan: bool = False) -> None:
         if self.busy:
@@ -187,6 +211,7 @@ class ModLoader(tk.Toplevel):
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot load mods", str(error), parent=self)
             return
+        self._save_preferences()
         self.busy = True
         self.status_var.set("Preparing the LAN host and selected mods. This may take several minutes...")
 

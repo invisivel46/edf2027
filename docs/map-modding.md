@@ -241,6 +241,10 @@ its own subfolder under a mods folder:
 Map Lab's **Mod loader** button opens a window for scanning packs, enabling
 them, changing load order, previewing conflicts, staging, and launching EDF2027.
 Required packs are included automatically and shown as **Auto** in the list.
+The loader remembers the game, mods folder, executable, enabled packs, and
+load order in `%LOCALAPPDATA%\EDF2027\mod-loader.json`. It creates a fresh
+staging destination each time and does not save LAN session tokens. Reopening
+the loader rescans the saved mods folder and restores the available selections.
 It copies files on a
 worker thread so the window stays responsive. The same workflow is available
 from the command line below.
