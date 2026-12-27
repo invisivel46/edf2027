@@ -37,6 +37,13 @@ fixed-position `spawn` lines. Edit combined command lines and other console
 commands directly in the script field.
 The location trigger reached its "player entered area" branch in a rebuilt
 Mission 1 run (`out/native-bridge-run/binding-validation-20261227-014443-7889e663/game.log`).
+An Area wave script generated through Map Lab was also run in rebuilt Mission 1:
+after `waitnear 340 -150 100000`, the game created two ants at fixed coordinates
+`340 0 -150` and logged `area-wave-runtime-complete`. The run reached rendered
+city gameplay; see
+`out/native-bridge-run/binding-validation-20261227-061113-f9f25558/game.log`.
+The large trigger radius made this a command-path check; a smaller play area
+still needs a movement-based playtest.
 
 For a ready-made Map01 city mission with timed enemy waves, see
 [City Ambush](city-demo.md). The extracted game also contains original
