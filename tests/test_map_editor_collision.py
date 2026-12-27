@@ -61,25 +61,30 @@ def test_scan_command_and_log_overlay(tmp_path, monkeypatch):
         editor._select_map(0)
         editor.add_collision_scan()
         assert "groundscan 340 -150 30 0" in editor.script_text.get("1.0", "end")
-        lines = ["groundscan: begin x=340.00 z=-150.00 radius=30.00 base_y=0.00 n=7"]
-        for iz in range(-3, 4):
-            for ix in range(-3, 4):
-                lines.append(f"groundscan: sample x={340+ix*10:.2f} z={-150+iz*10:.2f} "
-                             "hit=yes y=1.00")
-        lines.append("groundscan: end samples=49 hits=49")
+        def scan_lines(x, first_y=1):
+            lines = [f"groundscan: begin x={x:.2f} z=-150.00 radius=30.00 base_y=0.00 n=7"]
+            for iz in range(-3, 4):
+                for ix in range(-3, 4):
+                    y = first_y if iz == -3 and ix == -3 else 1
+                    lines.append(f"groundscan: sample x={x+ix*10:.2f} z={-150+iz*10:.2f} "
+                                 f"hit=yes y={y:.2f}")
+            lines.append("groundscan: end samples=49 hits=49")
+            return lines
         log = tmp_path / "game.log"
-        log.write_text("\n".join(lines), encoding="utf-8")
+        log.write_text("\n".join(scan_lines(340) + scan_lines(360)), encoding="utf-8")
         monkeypatch.setattr("map_editor.filedialog.askopenfilename", lambda **kwargs: str(log))
+        monkeypatch.setattr("map_editor.simpledialog.askinteger", lambda *args, **kwargs: 1)
         editor.import_collision_scan()
         assert editor.collision_scan is not None
+        assert editor.collision_scan.x == 340
         assert len(editor.collision_scan.samples) == 49
-        assert "49 hits" in editor.status_var.get()
+        assert "scan 1/2: 49 hits" in editor.status_var.get()
         baseline_log = tmp_path / "baseline.log"
-        baseline_log.write_text(log.read_text(encoding="utf-8").replace("hit=yes y=1.00", "hit=yes y=0.00", 1),
-                                encoding="utf-8")
+        baseline_log.write_text("\n".join(scan_lines(360) + scan_lines(340, first_y=0)), encoding="utf-8")
         monkeypatch.setattr("map_editor.filedialog.askopenfilename", lambda **kwargs: str(baseline_log))
         editor.import_collision_baseline()
         assert editor.collision_baseline is not None
+        assert editor.collision_baseline.x == 340
         assert "1 raised" in editor.status_var.get()
         editor._draw_collision_scan()
         fills = [editor.canvas.itemcget(item, "fill") for item in editor.canvas.find_all()

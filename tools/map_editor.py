@@ -35,7 +35,7 @@ from xres import export_resource_overrides, extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 from xmap_collision import (CollisionBounds, collision_footprint,
                             map_collision_bounds, map_collision_groups, model_collision_mesh)
-from collision_scan import CollisionScan, compare_collision_scans, latest_collision_scan
+from collision_scan import CollisionScan, collision_scans, compare_collision_scans
 from collision_mesh_view import CollisionMeshView
 
 
@@ -1104,17 +1104,29 @@ class MapEditor(tk.Tk):
         if not chosen:
             return
         try:
-            scan = latest_collision_scan(Path(chosen).read_text(encoding="utf-8", errors="replace"))
+            scans = collision_scans(Path(chosen).read_text(encoding="utf-8", errors="replace"))
         except OSError as error:
             messagebox.showerror("Collision scan", str(error), parent=self)
             return
-        if scan is None:
+        if not scans:
             messagebox.showerror("Collision scan", "No complete groundscan block found in this log.", parent=self)
             return
+        number = len(scans)
+        if number > 1:
+            choices = "\n".join(f"{index + 1}: X {scans[index].x:g}, Z {scans[index].z:g}, "
+                                f"radius {scans[index].radius:g}"
+                                for index in range(max(0, number - 8), number))
+            number = simpledialog.askinteger("Choose collision scan",
+                                             f"{len(scans)} complete scans found. Choose a scan number:\n{choices}",
+                                             initialvalue=len(scans), minvalue=1, maxvalue=len(scans), parent=self)
+            if number is None:
+                return
+        scan = scans[number - 1]
         self.collision_scan = scan
         self.collision_baseline = None
         self.mode_var.set("Map objects")
-        self.status_var.set(f"Loaded 7×7 collision scan: {sum(sample.hit for sample in scan.samples)} hits."
+        self.status_var.set(f"Loaded 7×7 collision scan {number}/{len(scans)}: "
+                            f"{sum(sample.hit for sample in scan.samples)} hits."
                             " Blue is lower, orange is higher, red is no hit.")
         self.draw()
 
@@ -1128,10 +1140,19 @@ class MapEditor(tk.Tk):
         if not chosen:
             return
         try:
-            baseline = latest_collision_scan(Path(chosen).read_text(encoding="utf-8", errors="replace"))
-            if baseline is None:
+            scans = collision_scans(Path(chosen).read_text(encoding="utf-8", errors="replace"))
+            if not scans:
                 raise ValueError("No complete groundscan block found in this log.")
-            changes = compare_collision_scans(baseline, self.collision_scan)
+            matches = []
+            for scan in scans:
+                try:
+                    changes = compare_collision_scans(scan, self.collision_scan)
+                except ValueError:
+                    continue
+                matches.append((scan, changes))
+            if not matches:
+                raise ValueError("No baseline scan matches the selected center, radius, and base Y.")
+            baseline, changes = matches[-1]
         except (OSError, ValueError) as error:
             messagebox.showerror("Collision comparison", str(error), parent=self)
             return

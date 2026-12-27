@@ -215,12 +215,13 @@ collision mesh preview.
 based on its model footprint. Run the script in a mission, then choose
 **Import scan log…** and open the game's `game.log`. Map Lab shows measured
 heights over the map: blue for lower hits, orange for higher hits, and red
-for misses. It imports the latest complete scan in the log. The preview is
+for misses. If the log has several complete scans, choose one by number. The preview is
 temporary and is cleared when another map or project opens. Its 49 points
 do not replace a collision mesh.
 To inspect a mod's effect on collision, import its scan first, then choose
 **Compare baseline…** and open a log from the original map. Both scans must
-use the same center, radius, and base Y. The overlay marks raised cells orange,
+use the same center, radius, and base Y. Map Lab picks the last matching scan
+from the baseline log. The overlay marks raised cells orange,
 lowered cells blue, new hits green, removed hits pink, and unchanged cells gray.
 Changes within 0.05 world units count as unchanged.
 To place several copies of a model, choose it under **Model**, enable **Stamp

@@ -5,7 +5,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from collision_scan import compare_collision_scans, latest_collision_scan
+from collision_scan import collision_scans, compare_collision_scans, latest_collision_scan
 from map_script_check import check_script
 
 
@@ -29,6 +29,7 @@ def test_latest_complete_scan_ignores_interrupted_and_inconsistent_blocks():
     interrupted = _scan(x=400).rsplit("\n", 1)[0]
     scan = latest_collision_scan(first + "\n" + second + "\n" + interrupted)
     assert scan is not None
+    assert len(collision_scans(first + "\n" + second + "\n" + interrupted)) == 2
     assert (scan.x, scan.z, scan.radius, len(scan.samples)) == (360, -150, 30, 49)
     assert sum(sample.hit for sample in scan.samples) == 35
     assert latest_collision_scan(_scan().replace("hits=49", "hits=48")) is None

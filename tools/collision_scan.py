@@ -62,9 +62,9 @@ _SAMPLE = re.compile(r"groundscan: sample x=" + _NUMBER + r" z=" + _NUMBER +
 _END = re.compile(r"groundscan: end samples=(\d+) hits=(\d+)\b")
 
 
-def latest_collision_scan(log: str) -> CollisionScan | None:
-    """Return the last complete 7x7 scan, ignoring interrupted later scans."""
-    latest = None
+def collision_scans(log: str) -> tuple[CollisionScan, ...]:
+    """Return every complete 7×7 scan, ignoring interrupted or invalid blocks."""
+    complete = []
     header = None
     samples: list[CollisionSample] = []
     for line in log.splitlines():
@@ -87,7 +87,13 @@ def latest_collision_scan(log: str) -> CollisionScan | None:
                     all(abs(sample.x - (header[0] + header[2] * ((index % 7) - 3) / 3)) < 0.03 and
                         abs(sample.z - (header[1] + header[2] * ((index // 7) - 3) / 3)) < 0.03
                         for index, sample in enumerate(samples))):
-                latest = CollisionScan(*header, tuple(samples))
+                complete.append(CollisionScan(*header, tuple(samples)))
             header = None
             samples = []
-    return latest
+    return tuple(complete)
+
+
+def latest_collision_scan(log: str) -> CollisionScan | None:
+    """Return the last complete 7×7 scan, ignoring interrupted later scans."""
+    scans = collision_scans(log)
+    return scans[-1] if scans else None
