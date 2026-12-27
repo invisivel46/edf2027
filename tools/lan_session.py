@@ -5,13 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 import ipaddress
 from pathlib import Path
+import re
 import secrets
+import shlex
 import socket
 import threading
 
 from game_launch import launch_game
 from lan_audio import open_audio_sockets, serve_audio
 from lan_video import open_video_listener, serve_video
+
+
+TOKEN = re.compile(r"[0-9a-fA-F]{16}\Z")
 
 
 def lan_address() -> str:
@@ -35,11 +40,51 @@ def lan_address() -> str:
 def join_command(address: str, token: str, pad_port: int = 34817,
                  video_port: int = 34818, audio_port: int = 34820) -> str:
     ipaddress.IPv4Address(address)
-    if (len(token) != 16 or int(token, 16) == 0 or
+    if (not TOKEN.fullmatch(token) or int(token, 16) == 0 or
             not all(1 <= port <= 65535 for port in (pad_port, video_port, audio_port))):
         raise ValueError("invalid LAN join details")
     return (f"python tools/lan_client.py {address} --token {token} "
             f"--pad-port {pad_port} --video-port {video_port} --audio-port {audio_port}")
+
+
+@dataclass(frozen=True)
+class LanJoinDetails:
+    host: str
+    token: str
+    pad_port: int = 34817
+    video_port: int = 34818
+    audio_port: int = 34820
+
+
+def parse_join_command(command: str) -> LanJoinDetails:
+    """Read the host invitation as data; never execute its pasted command text."""
+    try:
+        parts = shlex.split(command)
+        if len(parts) < 5 or parts[0].casefold() not in ("python", "python3", "py") or \
+                Path(parts[1]).name.casefold() != "lan_client.py":
+            raise ValueError
+        host = str(ipaddress.IPv4Address(parts[2]))
+        values = {"--pad-port": 34817, "--video-port": 34818, "--audio-port": 34820}
+        token = None
+        if len(parts[3:]) % 2:
+            raise ValueError
+        seen = set()
+        for option, value in zip(parts[3::2], parts[4::2]):
+            if option in seen or option not in ("--token", *values):
+                raise ValueError
+            seen.add(option)
+            if option == "--token":
+                token = value
+            else:
+                values[option] = int(value)
+        if token is None or not TOKEN.fullmatch(token) or int(token, 16) == 0 or \
+                not all(1 <= value <= 65535 for value in values.values()) or \
+                len(set(values.values())) != len(values):
+            raise ValueError
+        return LanJoinDetails(host, token, values["--pad-port"], values["--video-port"],
+                              values["--audio-port"])
+    except (ValueError, IndexError) as error:
+        raise ValueError("Paste the complete LAN join command copied by the host") from error
 
 
 @dataclass
@@ -67,7 +112,7 @@ def launch_lan_host(executable: Path, paths: dict[str, Path],
     if not all(1 <= port <= 65535 for port in ports) or len(set(ports)) != len(ports):
         raise ValueError("LAN ports must be distinct and within 1..65535")
     token = token or secrets.token_hex(8)
-    if len(token) != 16 or int(token, 16) == 0:
+    if not TOKEN.fullmatch(token) or int(token, 16) == 0:
         raise ValueError("LAN token must be 16 nonzero hex digits")
     listener = open_video_listener(bind, video_port)
     try:

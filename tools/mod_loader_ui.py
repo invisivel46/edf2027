@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+import subprocess
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from game_launch import launch_game
-from lan_session import LanHostSession, join_command, lan_address, launch_lan_host
+from lan_session import (LanHostSession, join_command, lan_address, launch_lan_host,
+                         parse_join_command)
 from mod_loader_prefs import LoaderPreferences, load_preferences, preference_path, save_preferences
 from mod_manager import Mod, combine_scripts, discover_mods, preview_assets, resolve_selected_mods, stage_mods
 
@@ -81,11 +84,16 @@ class ModLoader(tk.Toplevel):
         for label, action in (("Enable / disable", self.toggle), ("Move up", lambda: self.move(-1)),
                               ("Move down", lambda: self.move(1)), ("Preview", self.preview),
                               ("Stage", lambda: self.run(False)),
-                              ("Stage and launch", lambda: self.run(True)),
-                              ("Host LAN co-op", lambda: self.run(True, lan=True))):
+                              ("Stage and launch", lambda: self.run(True))):
             ttk.Button(controls, text=label, command=action).pack(side="left", padx=(0, 7))
+        lan_controls = ttk.Frame(frame)
+        lan_controls.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        ttk.Button(lan_controls, text="Host LAN co-op", command=lambda: self.run(True, lan=True)).pack(side="left")
+        ttk.Button(lan_controls, text="Join LAN co-op", command=self.join_lan).pack(side="left", padx=(8, 0))
+        ttk.Label(lan_controls, text="Joining only needs the host invite and a controller.").pack(
+            side="left", padx=(12, 0))
         ttk.Label(frame, textvariable=self.status_var, wraplength=760).grid(
-            row=7, column=0, columnspan=3, sticky="w")
+            row=8, column=0, columnspan=3, sticky="w")
 
     def _browse(self, variable: tk.StringVar, folder: bool) -> None:
         if variable is self.output_var:
@@ -173,6 +181,49 @@ class ModLoader(tk.Toplevel):
             if len(conflicts) > 25:
                 report += f"\n...and {len(conflicts) - 25} more"
         messagebox.showinfo("Mod stage preview", report, parent=self)
+
+    def join_lan(self) -> tk.Toplevel:
+        window = tk.Toplevel(self)
+        window.title("Join EDF2027 LAN co-op")
+        window.geometry("850x210")
+        frame = ttk.Frame(window, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Paste the complete join command copied by the host.").pack(anchor="w")
+        invitation = tk.StringVar()
+        ttk.Entry(frame, textvariable=invitation, width=105).pack(fill="x", pady=(8, 12))
+        options = ttk.Frame(frame)
+        options.pack(fill="x")
+        slot = tk.StringVar(value="0")
+        ttk.Label(options, text="Controller slot").pack(side="left")
+        ttk.Combobox(options, textvariable=slot, values=("0", "1", "2", "3"),
+                     state="readonly", width=4).pack(side="left", padx=(7, 15))
+
+        def paste() -> None:
+            try:
+                invitation.set(window.clipboard_get().strip())
+            except tk.TclError:
+                messagebox.showerror("Clipboard empty", "Copy the host's join command first.", parent=window)
+
+        def join() -> None:
+            try:
+                details = parse_join_command(invitation.get())
+                arguments = [sys.executable, str(Path(__file__).with_name("lan_client.py").resolve()),
+                             details.host, "--token", details.token,
+                             "--pad-port", str(details.pad_port),
+                             "--video-port", str(details.video_port),
+                             "--audio-port", str(details.audio_port), "--slot", slot.get()]
+                subprocess.Popen(arguments)
+            except (OSError, ValueError) as error:
+                messagebox.showerror("Cannot join LAN game", str(error), parent=window)
+                return
+            self.status_var.set(f"Opened LAN guest client for {details.host}.")
+            window.destroy()
+
+        ttk.Button(options, text="Paste invite", command=paste).pack(side="left")
+        ttk.Button(options, text="Join", command=join).pack(side="right")
+        ttk.Label(frame, text="The invitation is used for this session only and is not saved.").pack(
+            anchor="w", pady=(12, 0))
+        return window
 
     def move(self, direction: int) -> None:
         selected = self.tree.selection()

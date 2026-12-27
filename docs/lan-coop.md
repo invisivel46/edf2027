@@ -52,7 +52,13 @@ network adapters.
 
 ## Client
 
-Connect an XInput-compatible controller to the second PC. Start:
+Connect an XInput-compatible controller to the second PC. Open the mod loader
+(`python tools/mod_loader_ui.py`) and click **Join LAN co-op**. Paste the complete
+join command copied by the host, choose the controller slot, then click **Join**.
+The guest client opens its own video and audio window. The invitation is used
+for that session and is not saved in loader preferences.
+
+The command-line client is also available:
 
 ```powershell
 python tools/lan_client.py 192.168.1.10 --token 0123456789abcdef
