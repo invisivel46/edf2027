@@ -285,6 +285,12 @@ its own subfolder under a mods folder:
 
 Map Lab's **Mod loader** button opens a window for scanning packs, enabling
 them, changing load order, previewing conflicts, staging, and launching EDF2027.
+Use **Import .zip** to install a shared pack directly into the selected mods
+folder. The ZIP can contain `mod.json` at its root or inside one enclosing
+folder. The loader checks the archive paths and manifest, installs the pack
+under its manifest ID, then scans and enables it when its required packs are
+present. If a dependency is missing, the pack stays installed but disabled
+until that dependency is added. An import never replaces an installed pack.
 Required packs are included automatically and shown as **Auto** in the list.
 The loader remembers the game, mods folder, executable, enabled packs, and
 load order in `%LOCALAPPDATA%\EDF2027\mod-loader.json`. It creates a fresh

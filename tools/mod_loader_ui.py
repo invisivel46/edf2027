@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import threading
@@ -11,6 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from game_launch import launch_game
+from mod_archive import install_mod_archive
 from lan_session import (LanHostSession, join_command, lan_address, launch_lan_host,
                          parse_join_command)
 from mod_loader_prefs import LoaderPreferences, load_preferences, preference_path, save_preferences
@@ -66,7 +68,10 @@ class ModLoader(tk.Toplevel):
             ttk.Button(frame, text="Browse", command=lambda v=var, f=folder: self._browse(v, f)).grid(
                 row=row, column=2)
         frame.columnconfigure(1, weight=1)
-        ttk.Button(frame, text="Scan mods", command=self.scan).grid(row=4, column=0, sticky="w", pady=(12, 6))
+        catalog_actions = ttk.Frame(frame)
+        catalog_actions.grid(row=4, column=0, sticky="w", pady=(12, 6))
+        ttk.Button(catalog_actions, text="Scan mods", command=self.scan).pack(side="left")
+        ttk.Button(catalog_actions, text="Import .zip", command=self.import_zip).pack(side="left", padx=(7, 0))
         ttk.Label(frame, text="Double click a mod to enable it. Later mods win asset conflicts.").grid(
             row=4, column=1, sticky="w")
         self.tree = ttk.Treeview(frame, columns=("on", "id", "name", "version", "requires"),
@@ -111,6 +116,8 @@ class ModLoader(tk.Toplevel):
                 self._save_preferences()
 
     def scan(self) -> None:
+        if self.busy:
+            return
         try:
             self.mods = discover_mods(Path(self.mods_var.get()))
             resolve_selected_mods(self.mods, [])  # check duplicate IDs before displaying
@@ -123,6 +130,61 @@ class ModLoader(tk.Toplevel):
         self.refresh()
         self._save_preferences()
         self.status_var.set(f"Found {len(self.mods)} mod packs")
+
+    def import_zip(self) -> None:
+        if self.busy:
+            return
+        folder = self.mods_var.get().strip()
+        if not folder:
+            messagebox.showerror("Choose mods folder", "Choose a mods folder before importing a ZIP.", parent=self)
+            return
+        chosen = filedialog.askopenfilename(title="Import EDF2027 mod pack",
+                                            filetypes=[("Mod ZIP", "*.zip"), ("All files", "*")],
+                                            parent=self)
+        if not chosen:
+            return
+        self.busy = True
+        self.status_var.set(f"Importing {Path(chosen).name}...")
+        result: queue.Queue[tuple[Mod | None, str | None]] = queue.Queue(maxsize=1)
+
+        def worker() -> None:
+            try:
+                result.put((install_mod_archive(Path(chosen), Path(folder)), None))
+            except (OSError, ValueError, RuntimeError) as error:
+                result.put((None, str(error)))
+
+        def poll() -> None:
+            if not self.winfo_exists():
+                return
+            try:
+                mod, error = result.get_nowait()
+            except queue.Empty:
+                self.after(100, poll)
+                return
+            self.busy = False
+            if error:
+                self.status_var.set(f"Import failed: {error}")
+                messagebox.showerror("Cannot import mod", error, parent=self)
+                return
+            self.scan()
+            if not self.tree.exists(mod.id):
+                self.status_var.set(f"Installed {mod.id}, but the mods folder could not be scanned.")
+                return
+            try:
+                resolve_selected_mods(self.mods, [mod.id])
+            except ValueError as dependency_error:
+                self.status_var.set(f"Installed {mod.id}. {dependency_error}")
+            else:
+                self.enabled.add(mod.id)
+                self.refresh()
+                self._save_preferences()
+                self.status_var.set(f"Installed and enabled {mod.id} from ZIP.")
+            if self.tree.exists(mod.id):
+                self.tree.selection_set(mod.id)
+                self.tree.see(mod.id)
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(100, poll)
 
     def refresh(self) -> None:
         selected = self.tree.selection()
