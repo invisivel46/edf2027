@@ -74,6 +74,17 @@ def test_scan_command_and_log_overlay(tmp_path, monkeypatch):
         assert editor.collision_scan is not None
         assert len(editor.collision_scan.samples) == 49
         assert "49 hits" in editor.status_var.get()
+        baseline_log = tmp_path / "baseline.log"
+        baseline_log.write_text(log.read_text(encoding="utf-8").replace("hit=yes y=1.00", "hit=yes y=0.00", 1),
+                                encoding="utf-8")
+        monkeypatch.setattr("map_editor.filedialog.askopenfilename", lambda **kwargs: str(baseline_log))
+        editor.import_collision_baseline()
+        assert editor.collision_baseline is not None
+        assert "1 raised" in editor.status_var.get()
+        editor._draw_collision_scan()
+        fills = [editor.canvas.itemcget(item, "fill") for item in editor.canvas.find_all()
+                 if editor.canvas.type(item) == "rectangle"]
+        assert "#ea7d3b" in fills
     finally:
         editor.destroy()
 
