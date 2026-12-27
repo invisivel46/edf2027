@@ -18,6 +18,7 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_script_check import check_script
+from map_brush import stroke_samples
 from script_command_palette import ScriptCommandPalette, command_catalog
 from wave_timeline import WaveTimeline
 from map_history import LayoutHistory
@@ -66,6 +67,12 @@ class MapEditor(tk.Tk):
         self.script_drag_marker: ScriptMarker | None = None
         self.script_drag_start: tuple[float, float] | None = None
         self.script_drag_delta = (0.0, 0.0)
+        self.brush_cursor: tuple[float, float] | None = None
+        self.brush_carry = 0.0
+        self.brush_spacing = 35.0
+        self.brush_source: int | None = None
+        self.brush_count = 0
+        self.brush_last: tuple[float, float] | None = None
         self.selected: int | None = None
         self.dragging = False
         self.pan_last: tuple[int, int] | None = None
@@ -92,6 +99,8 @@ class MapEditor(tk.Tk):
         self.snap_var = tk.BooleanVar(value=False)
         self.footprints_var = tk.BooleanVar(value=True)
         self.stamp_var = tk.BooleanVar(value=False)
+        self.brush_var = tk.BooleanVar(value=False)
+        self.brush_spacing_var = tk.StringVar(value="35")
         self._build()
         self.draw()
 
@@ -131,7 +140,9 @@ class MapEditor(tk.Tk):
         ttk.Checkbutton(map_bar, text="Snap 10", variable=self.snap_var).pack(side="left", padx=(12, 0))
         ttk.Checkbutton(map_bar, text="Model footprints", variable=self.footprints_var,
                         command=self.draw).pack(side="left", padx=(12, 0))
-        ttk.Checkbutton(map_bar, text="Stamp model", variable=self.stamp_var).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(map_bar, text="Stamp model", variable=self.stamp_var,
+                        command=lambda: self.brush_var.set(False) if self.stamp_var.get() else None).pack(
+                            side="left", padx=(12, 0))
         self.mode_var.trace_add("write", lambda *_: self.fit())
 
         body = ttk.Panedwindow(self, orient="horizontal")
@@ -198,6 +209,13 @@ class MapEditor(tk.Tk):
         ttk.Button(group_actions, text="Rotate -90°", command=lambda: self.rotate_map_group(-90)).pack(side="left", padx=(5, 0))
         ttk.Button(group_actions, text="Rotate +90°", command=lambda: self.rotate_map_group(90)).pack(side="left", padx=(5, 0))
         ttk.Button(group_actions, text="3D bounds", command=self.open_3d_view).pack(side="left", padx=(5, 0))
+        brush_actions = ttk.Frame(side)
+        brush_actions.pack(fill="x", pady=(5, 0))
+        ttk.Checkbutton(brush_actions, text="Paint model", variable=self.brush_var,
+                        command=lambda: self.stamp_var.set(False) if self.brush_var.get() else None).pack(side="left")
+        ttk.Label(brush_actions, text="Spacing").pack(side="left", padx=(12, 5))
+        ttk.Entry(brush_actions, textvariable=self.brush_spacing_var, width=7).pack(side="left")
+        ttk.Label(brush_actions, text="units · drag on map").pack(side="left", padx=(5, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -420,6 +438,9 @@ class MapEditor(tk.Tk):
 
     def mouse_down(self, event: tk.Event) -> None:
         if self.mode_var.get() == "Map objects":
+            if self.brush_var.get():
+                self.brush_start(event.x, event.y)
+                return
             if self.stamp_var.get():
                 self.stamp_map_object(event.x, event.y)
                 return
@@ -452,6 +473,9 @@ class MapEditor(tk.Tk):
 
     def mouse_drag(self, event: tk.Event) -> None:
         if self.mode_var.get() == "Map objects":
+            if self.brush_cursor is not None:
+                self.brush_drag(event.x, event.y)
+                return
             if self.dragging and self.map_drag_start is not None:
                 x, z = self._world_raw(event.x, event.y)
                 dx, dz = x - self.map_drag_start[0], z - self.map_drag_start[1]
@@ -483,7 +507,7 @@ class MapEditor(tk.Tk):
             self.refresh_tree()
             self.draw()
 
-    def mouse_up(self, _: tk.Event) -> None:
+    def mouse_up(self, event: tk.Event) -> None:
         if self.script_drag_marker is not None:
             marker = self.script_drag_marker
             dx, dz = self.script_drag_delta
@@ -506,6 +530,18 @@ class MapEditor(tk.Tk):
             self.script_drag_start = None
             self.script_drag_delta = (0.0, 0.0)
             self.draw()
+            return
+        if self.brush_cursor is not None:
+            self.brush_drag(event.x, event.y)
+            if self.drag_before is not None:
+                self._record_layout(self.drag_before)
+            self.drag_before = None
+            self.brush_cursor = None
+            self.brush_source = None
+            self.brush_last = None
+            if self.brush_count:
+                self._select_map(self._map_total() - 1)
+                self.status_var.set(f"Painted {self.brush_count} map objects in one undoable stroke.")
             return
         if self.drag_before is not None:
             self._record_layout(self.drag_before)
@@ -818,6 +854,8 @@ class MapEditor(tk.Tk):
         self.path = self.selected = None
         self.history.clear()
         self.drag_before = None
+        self.brush_cursor = None
+        self.brush_source = None
         self.map_source = self.map_data = self.map_selected = None
         self.map_selection.clear()
         self.map_instances = []
@@ -846,6 +884,8 @@ class MapEditor(tk.Tk):
         self.project, self.path, self.selected = project, Path(chosen), None
         self.history.clear()
         self.drag_before = None
+        self.brush_cursor = None
+        self.brush_source = None
         self.map_source = self.map_data = self.map_selected = None
         self.map_selection.clear()
         self.map_instances = []
@@ -1262,6 +1302,58 @@ class MapEditor(tk.Tk):
         self._select_map(self._map_total() - 1)
         self.status_var.set(f"Stamped {model} as object #{self.map_selected}. Click again to place another.")
 
+    def _brush_append(self, x: float, z: float) -> bool:
+        if self.brush_source is None or self.brush_count >= 500:
+            return False
+        if self.snap_var.get():
+            x, z = round(x / 10) * 10, round(z / 10) * 10
+        else:
+            x, z = round(x, 1), round(z, 1)
+        if not -100000 <= x <= 100000 or not -100000 <= z <= 100000 or (x, z) == self.brush_last:
+            return False
+        transform = list(self._map_transform(self.brush_source))
+        transform[0], transform[2] = x, z
+        self.project.setdefault("map_clones", []).append(
+            {"source_index": self.brush_source, "transform": transform})
+        self.brush_last = (x, z)
+        self.brush_count += 1
+        return True
+
+    def brush_start(self, px: float, py: float) -> None:
+        source = self.safe_templates.get(self.model_var.get().casefold())
+        if source is None:
+            self.status_var.set("Choose a stampable model before painting; linked objects cannot be cloned.")
+            return
+        try:
+            spacing = float(self.brush_spacing_var.get())
+            if not math.isfinite(spacing) or not 5 <= spacing <= 1000:
+                raise ValueError
+        except ValueError:
+            self.status_var.set("Brush spacing must be 5..1000 game units.")
+            return
+        self.drag_before = self._layout_snapshot()
+        self.brush_source = source
+        self.brush_spacing = spacing
+        self.brush_cursor = self._world_raw(px, py)
+        self.brush_carry = 0.0
+        self.brush_count = 0
+        self.brush_last = None
+        self._brush_append(*self.brush_cursor)
+        self.draw()
+
+    def brush_drag(self, px: float, py: float) -> None:
+        if self.brush_cursor is None or self.brush_count >= 500:
+            return
+        end = self._world_raw(px, py)
+        points, self.brush_carry = stroke_samples(self.brush_cursor, end,
+                                                  self.brush_spacing, self.brush_carry)
+        self.brush_cursor = end
+        changed = False
+        for x, z in points[:500 - self.brush_count]:
+            changed = self._brush_append(x, z) or changed
+        if changed:
+            self.draw()
+
     def find_model(self) -> None:
         model = self.model_var.get()
         matches = [index for index, name in enumerate(self.map_models) if name == model]
@@ -1365,6 +1457,8 @@ class MapEditor(tk.Tk):
         self.status_var.set(f"Reverted moves on {len(originals)} original objects.")
 
     def _attach_xmap(self, source: Path) -> None:
+        self.brush_cursor = None
+        self.brush_source = None
         data, _ = read_xmap(source)
         found = xmap_instances(data)
         models = instance_models(data)

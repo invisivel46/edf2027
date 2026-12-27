@@ -136,6 +136,12 @@ Each stamp uses a compatible original instance as its template; the status line
 shows when the chosen model has linked metadata and cannot be stamped yet.
 Disable **Stamp model** to select and drag objects again. Use the inspector to
 adjust a stamped object's height and rotation.
+For roadsides, rubble, or rows of props, choose a stampable **Model**, enable
+**Paint model**, set **Spacing** from 5 to 1000 game units, and left-drag across
+the map. Map Lab places clones along the drag path, retaining the template's
+height and rotation. **Snap 10** applies to painted positions. A stroke is one
+Undo/Redo action and is limited to 500 new objects. Turn off **Paint model** to
+select objects again.
 Reopening the project attaches that source automatically when it is still
 available; otherwise use **Open .xMap** to locate it.
 
