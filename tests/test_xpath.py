@@ -8,15 +8,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from map_mod import build_project_mod, stage_assets, validate_project
 from sgsl import decode, encode_literals
-from xpath import move_points, points
+from xpath import links, move_points, points
 
 
 def sample_xpath() -> bytes:
     data = bytearray(b"XPTH" + struct.pack("<II", 1, 20) + bytes(8))
     data.extend(struct.pack("<III", 0, 2, 0))
     data.extend(bytes(4))
-    data.extend(struct.pack("<3fIII", 10, 1, 20, 100, 1, 110))
-    data.extend(struct.pack("<3fIII", 30, 2, 40, 120, 1, 130))
+    data.extend(struct.pack("<3fIII", 10, 1, 20, 36, 1, 110))
+    data.extend(struct.pack("<3fIII", 30, 2, 40, 0, 0, 130))
+    data.extend(struct.pack("<i", -28))
     data.extend(b"unchanged links and names")
     return bytes(data)
 
@@ -34,6 +35,7 @@ def test_move_points_preserves_every_noncoordinate_byte(tmp_path, wrapped):
     assert decoded[72:] == original[72:]
     assert points(decoded)[1].x == 35
     assert points(decoded)[1].group == 0
+    assert [(link.source, link.target, link.slot) for link in links(decoded)] == [(0, 1, 0)]
     assert source.read_bytes() == source_bytes
     with pytest.raises(ValueError, match="SHA-256"):
         move_points(source, {0: (0, 0, 0)}, "0" * 64)
@@ -48,14 +50,31 @@ def test_map_pack_can_stage_route_point_move(tmp_path):
         "format": "edf2027-map-v1", "name": "Route test", "mission": "M202",
         "spawns": [], "xpath_edits": {"Mission.xPath": {
             "source_path": str(source), "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-            "points": {"0": [11, 1, 21]}}}})
+            "points": {"0": [11, 1, 21]}, "links": {"0:0": 0}}}})
     mod = build_project_mod(project, tmp_path / "mod", "route-test")
     patched = mod / "assets" / "Mission" / "M202" / "Mission.xPath"
     assert points(decode(patched.read_bytes()))[0].x == 11
+    assert links(decode(patched.read_bytes()))[0].target == 0
     assert source.read_bytes() == sample_xpath()
+    project["xpath_edits"]["Mission.xPath"]["links"] = {"bad": 0}
+    with pytest.raises(ValueError, match="source:slot"):
+        validate_project(project)
     game = tmp_path / "game"
     (game / "Mission" / "M202").mkdir(parents=True)
     (game / "default.xex").write_bytes(b"xex")
     (game / "Mission" / "M202" / "Mission.xPath").write_bytes(sample_xpath())
     stage_assets(game, mod, tmp_path / "stage")
     assert points((tmp_path / "stage" / "Mission" / "M202" / "Mission.xPath").read_bytes())[0].x == 11
+    assert links((tmp_path / "stage" / "Mission" / "M202" / "Mission.xPath").read_bytes())[0].target == 0
+
+
+def test_existing_link_can_be_retargeted_without_touching_other_bytes(tmp_path):
+    original = sample_xpath()
+    source = tmp_path / "Mission.xPath"
+    source.write_bytes(original)
+    edited = move_points(source, {}, hashlib.sha256(original).hexdigest(), {(0, 0): 0})
+    assert [(link.source, link.target) for link in links(edited)] == [(0, 0)]
+    assert edited[:84] == original[:84]
+    assert edited[88:] == original[88:]
+    with pytest.raises(ValueError, match="resolved source slot"):
+        move_points(source, {}, hashlib.sha256(original).hexdigest(), {(1, 0): 0})

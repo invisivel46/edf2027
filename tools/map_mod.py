@@ -212,20 +212,26 @@ def validate_project(data: dict) -> dict:
     for filename, edit in xpath_edits.items():
         if filename not in ("Mission.xPath", "Before.xPath") or not isinstance(edit, dict):
             raise ValueError("XPTH edits must name Mission.xPath or Before.xPath")
-        source, digest, moves = edit.get("source_path"), edit.get("source_sha256"), edit.get("points")
+        source, digest = edit.get("source_path"), edit.get("source_sha256")
+        moves, links = edit.get("points", {}), edit.get("links", {})
         if not isinstance(source, str) or not source.strip() or Path(source).name.casefold() != filename.casefold() or \
                 Path(source).parent.name != data["mission"]:
             raise ValueError(f"{filename} needs a source inside {data['mission']}")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError(f"{filename} needs its source SHA-256")
-        if not isinstance(moves, dict) or not 1 <= len(moves) <= 10000:
-            raise ValueError(f"{filename} needs 1..10000 point moves")
+        if not isinstance(moves, dict) or not isinstance(links, dict) or \
+                not 1 <= len(moves) + len(links) <= 10000:
+            raise ValueError(f"{filename} needs 1..10000 point or link edits")
         for index, position in moves.items():
             if not isinstance(index, str) or not index.isdigit() or not isinstance(position, list) or \
                     len(position) != 3 or any(type(value) not in (int, float) or
                                               not math.isfinite(value) or abs(value) > MAX_COORD
                                               for value in position):
                 raise ValueError(f"{filename} point moves need numeric indices and finite X/Y/Z")
+        for key, target in links.items():
+            if not isinstance(key, str) or not re.fullmatch(r"[0-9]+:[0-9]+", key) or \
+                    type(target) is not int or target < 0:
+                raise ValueError(f"{filename} links need source:slot keys and target point indices")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
         raise ValueError("Map source path must be text")
@@ -355,8 +361,10 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(move_points(
                 Path(edit["source_path"]),
-                {int(index): tuple(position) for index, position in edit["points"].items()},
-                edit["source_sha256"]))
+                {int(index): tuple(position) for index, position in edit.get("points", {}).items()},
+                edit["source_sha256"],
+                {tuple(map(int, key.split(":"))): target for key, target in
+                 edit.get("links", {}).items()}))
         if project["spawns"] or project.get("script", "").strip():
             script = working / "scripts" / "mission.cfg"
             script.parent.mkdir(parents=True, exist_ok=True)

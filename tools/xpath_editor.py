@@ -10,29 +10,38 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
 from sgsl import decode
-from xpath import PathPoint, move_points, points
+from xpath import PathLink, PathPoint, links, move_points, points
 
 
 class XPathEditor(tk.Toplevel):
     def __init__(self, parent: tk.Misc, source: Path,
                  initial: dict[int, tuple[float, float, float]] | None = None,
-                 on_save: Callable[[Path, str, dict[int, tuple[float, float, float]]], None] | None = None):
+                 on_save: Callable[[Path, str, dict[int, tuple[float, float, float]],
+                                    dict[tuple[int, int], int]], None] | None = None,
+                 initial_links: dict[tuple[int, int], int] | None = None):
         compressed = source.read_bytes()
         self.source = source
         self.source_sha256 = hashlib.sha256(compressed).hexdigest()
-        self.entries = points(decode(compressed))
+        decoded = decode(compressed)
+        self.entries = points(decoded)
+        self.links = links(decoded)
         self.changes = dict(initial or {})
+        self.link_changes = dict(initial_links or {})
+        self.links_by_slot = {(link.source, link.slot): link for link in self.links}
         if any(index < 0 or index >= len(self.entries) for index in self.changes):
             raise ValueError("saved XPTH point index is outside the source file")
+        if any(key not in self.links_by_slot or not 0 <= target < len(self.entries)
+               for key, target in self.link_changes.items()):
+            raise ValueError("saved XPTH link does not resolve in the source file")
         self.on_save = on_save
         self.selected: int | None = None
         self.scale = 0.6
         self.origin = (450.0, 330.0)
-        self.drag_before: dict | None = None
+        self.drag_before: tuple[dict, dict] | None = None
         self.drag_start: tuple[float, float] | None = None
         self.pan_last: tuple[int, int] | None = None
-        self.undo_stack: list[dict] = []
-        self.redo_stack: list[dict] = []
+        self.undo_stack: list[tuple[dict, dict]] = []
+        self.redo_stack: list[tuple[dict, dict]] = []
         super().__init__(parent)
         self.title(f"Map Lab mission routes — {source.parent.name}/{source.name}")
         self.geometry("1000x700")
@@ -40,7 +49,9 @@ class XPathEditor(tk.Toplevel):
         self.x_var = tk.StringVar()
         self.y_var = tk.StringVar()
         self.z_var = tk.StringVar()
-        self.status_var = tk.StringVar(value=f"{len(self.entries)} existing route points in {max((p.group for p in self.entries), default=-1) + 1} groups")
+        self.target_var = tk.StringVar()
+        self.status_var = tk.StringVar(value=f"{len(self.entries)} existing route points, "
+                                           f"{len(self.links)} resolved links")
         self._build()
         self.after_idle(self.fit)
 
@@ -53,7 +64,7 @@ class XPathEditor(tk.Toplevel):
         for label, action in (("Fit", self.fit), ("Undo", self.undo), ("Redo", self.redo),
                               ("Export .xPath", self.export), ("Use in Map Lab mod", self.save_to_project)):
             ttk.Button(toolbar, text=label, command=action).pack(side="right", padx=(5, 0))
-        ttk.Label(frame, text="Move existing points only. Link data and group order stay in the source file. "
+        ttk.Label(frame, text="Move points and retarget resolved links. Other link records stay untouched. "
                   "Drag a point or enter X/Y/Z; middle-drag pans and the wheel zooms.").pack(anchor="w", pady=(0, 8))
         body = ttk.Panedwindow(frame, orient="horizontal")
         body.pack(fill="both", expand=True)
@@ -95,6 +106,19 @@ class XPathEditor(tk.Toplevel):
         actions.pack(fill="x", pady=(6, 0))
         ttk.Button(actions, text="Apply", command=self.apply).pack(side="left")
         ttk.Button(actions, text="Revert point", command=self.revert).pack(side="left", padx=(5, 0))
+        ttk.Label(side, text="Outgoing links").pack(anchor="w", pady=(10, 3))
+        self.link_list = tk.Listbox(side, height=5, exportselection=False)
+        self.link_list.pack(fill="x")
+        self.link_list.bind("<<ListboxSelect>>", self.select_link)
+        self.link_rows: list[PathLink] = []
+        self.target_choice = ttk.Combobox(side, textvariable=self.target_var, state="readonly",
+                                          values=[f"#{point.index} · G{point.group + 1}"
+                                                  for point in self.entries])
+        self.target_choice.pack(fill="x", pady=(5, 0))
+        link_actions = ttk.Frame(side)
+        link_actions.pack(fill="x", pady=(5, 0))
+        ttk.Button(link_actions, text="Retarget link", command=self.retarget_link).pack(side="left")
+        ttk.Button(link_actions, text="Revert link", command=self.revert_link).pack(side="left", padx=(5, 0))
         ttk.Label(frame, textvariable=self.status_var).pack(anchor="w", pady=(8, 0))
 
     def position(self, point: PathPoint) -> tuple[float, float, float]:
@@ -130,21 +154,27 @@ class XPathEditor(tk.Toplevel):
         for y in range(int(self.origin[1] % step), height, int(step)):
             c.create_line(0, y, width, y, fill="#223744")
         colors = ("#62d4f2", "#fca43a", "#98dc79", "#c996f1", "#fa7e8f", "#ffe078")
-        previous: PathPoint | None = None
+        for link in self.links:
+            source = self.entries[link.source]
+            target_index = self.link_changes.get((link.source, link.slot), link.target)
+            target = self.entries[target_index]
+            sx, _, sz = self.position(source)
+            tx, _, tz = self.position(target)
+            x1, y1 = self._point(sx, sz)
+            x2, y2 = self._point(tx, tz)
+            highlighted = self.selected in (link.source, target_index)
+            c.create_line(x1, y1, x2, y2, fill="#dce8ee" if highlighted else "#45616e",
+                          width=2 if highlighted else 1,
+                          arrow=tk.LAST if highlighted and link.source == self.selected else tk.NONE)
         for point in self.entries:
             x, _, z = self.position(point)
             px, py = self._point(x, z)
             color = colors[point.group % len(colors)]
-            if previous is not None and previous.group == point.group:
-                ox, _, oz = self.position(previous)
-                qx, qy = self._point(ox, oz)
-                c.create_line(qx, qy, px, py, fill=color, dash=(3, 4), width=1)
             radius = 7 if point.index == self.selected else 4
             c.create_oval(px-radius, py-radius, px+radius, py+radius, fill=color,
                           outline="#ffffff" if point.index == self.selected else "")
             if point.index == self.selected or point.index in self.changes:
                 c.create_text(px+10, py-10, anchor="w", text=f"#{point.index}", fill=color)
-            previous = point
 
     def select(self, index: int) -> None:
         self.selected = index
@@ -157,7 +187,13 @@ class XPathEditor(tk.Toplevel):
             self.listing.selection_clear(0, "end")
             self.listing.selection_set(index)
             self.listing.see(index)
-        self.status_var.set(f"Group {point.group + 1}, point #{index} · source offset 0x{point.offset:x}")
+        outgoing = sum(link.source == index for link in self.links)
+        incoming = sum(self.link_changes.get((link.source, link.slot), link.target) == index
+                       for link in self.links)
+        self.status_var.set(f"Group {point.group + 1}, point #{index} · "
+                            f"{outgoing} outgoing / {incoming} incoming resolved links · "
+                            f"source offset 0x{point.offset:x}")
+        self.refresh_links()
         self.draw()
 
     def list_select(self, _event=None) -> None:
@@ -165,8 +201,60 @@ class XPathEditor(tk.Toplevel):
         if choice and choice[0] != self.selected:
             self.select(choice[0])
 
-    def _record(self, before: dict) -> None:
-        if before != self.changes:
+    def refresh_links(self) -> None:
+        self.link_rows = [link for link in self.links if link.source == self.selected]
+        self.link_list.delete(0, "end")
+        for link in self.link_rows:
+            target = self.link_changes.get((link.source, link.slot), link.target)
+            changed = "*" if (link.source, link.slot) in self.link_changes else " "
+            self.link_list.insert("end", f"{changed} slot {link.slot} → #{target}")
+        self.target_var.set("")
+
+    def select_link(self, _event=None) -> None:
+        selected = self.link_list.curselection()
+        if selected and selected[0] < len(self.link_rows):
+            link = self.link_rows[selected[0]]
+            target = self.link_changes.get((link.source, link.slot), link.target)
+            self.target_choice.current(target)
+
+    def _selected_link(self) -> PathLink | None:
+        selected = self.link_list.curselection()
+        return self.link_rows[selected[0]] if selected and selected[0] < len(self.link_rows) else None
+
+    def retarget_link(self) -> None:
+        link = self._selected_link()
+        target = self.target_choice.current()
+        if link is None or target < 0:
+            return
+        before = self._state()
+        key = (link.source, link.slot)
+        if target == link.target:
+            self.link_changes.pop(key, None)
+        else:
+            self.link_changes[key] = target
+        self._record(before)
+        self.refresh_links()
+        self.link_list.selection_set(self.link_rows.index(link))
+        self.select_link()
+        self.draw()
+
+    def revert_link(self) -> None:
+        link = self._selected_link()
+        if link is None:
+            return
+        before = self._state()
+        self.link_changes.pop((link.source, link.slot), None)
+        self._record(before)
+        self.refresh_links()
+        self.link_list.selection_set(self.link_rows.index(link))
+        self.select_link()
+        self.draw()
+
+    def _state(self) -> tuple[dict, dict]:
+        return dict(self.changes), dict(self.link_changes)
+
+    def _record(self, before: tuple[dict, dict]) -> None:
+        if before != self._state():
             self.undo_stack.append(before)
             self.redo_stack.clear()
 
@@ -180,7 +268,7 @@ class XPathEditor(tk.Toplevel):
         except ValueError:
             messagebox.showerror("Route point", "X/Y/Z must be finite within +/-100000.", parent=self)
             return
-        before = dict(self.changes)
+        before = self._state()
         point = self.entries[self.selected]
         if position == (point.x, point.y, point.z):
             self.changes.pop(self.selected, None)
@@ -192,7 +280,7 @@ class XPathEditor(tk.Toplevel):
     def revert(self) -> None:
         if self.selected is None:
             return
-        before = dict(self.changes)
+        before = self._state()
         self.changes.pop(self.selected, None)
         self._record(before)
         self.select(self.selected)
@@ -200,8 +288,8 @@ class XPathEditor(tk.Toplevel):
     def undo(self) -> None:
         if not self.undo_stack:
             return
-        self.redo_stack.append(dict(self.changes))
-        self.changes = self.undo_stack.pop()
+        self.redo_stack.append(self._state())
+        self.changes, self.link_changes = self.undo_stack.pop()
         if self.selected is not None:
             self.select(self.selected)
         else:
@@ -210,8 +298,8 @@ class XPathEditor(tk.Toplevel):
     def redo(self) -> None:
         if not self.redo_stack:
             return
-        self.undo_stack.append(dict(self.changes))
-        self.changes = self.redo_stack.pop()
+        self.undo_stack.append(self._state())
+        self.changes, self.link_changes = self.redo_stack.pop()
         if self.selected is not None:
             self.select(self.selected)
         else:
@@ -226,14 +314,14 @@ class XPathEditor(tk.Toplevel):
                 nearest, distance = point.index, current
         if nearest is not None:
             self.select(nearest)
-            self.drag_before = dict(self.changes)
+            self.drag_before = self._state()
             self.drag_start = self._world(event.x, event.y)
 
     def mouse_drag(self, event: tk.Event) -> None:
         if self.selected is None or self.drag_start is None or self.drag_before is None:
             return
         point = self.entries[self.selected]
-        ox, oy, oz = self.drag_before.get(self.selected, (point.x, point.y, point.z))
+        ox, oy, oz = self.drag_before[0].get(self.selected, (point.x, point.y, point.z))
         wx, wz = self._world(event.x, event.y)
         x = max(-100000, min(100000, ox + wx - self.drag_start[0]))
         z = max(-100000, min(100000, oz + wz - self.drag_start[1]))
@@ -271,8 +359,9 @@ class XPathEditor(tk.Toplevel):
     def save_to_project(self) -> None:
         if self.on_save is None:
             return
-        self.on_save(self.source, self.source_sha256, dict(self.changes))
-        self.status_var.set(f"Saved {len(self.changes)} route point moves to Map Lab. Build mod to apply them.")
+        self.on_save(self.source, self.source_sha256, dict(self.changes), dict(self.link_changes))
+        self.status_var.set(f"Saved {len(self.changes)} point moves and "
+                            f"{len(self.link_changes)} link edits to Map Lab. Build mod to apply them.")
 
     def export(self) -> None:
         chosen = filedialog.asksaveasfilename(parent=self, defaultextension=".xPath",
@@ -284,7 +373,8 @@ class XPathEditor(tk.Toplevel):
             messagebox.showerror("Route export", "Choose a new file; the source stays intact.", parent=self)
             return
         try:
-            destination.write_bytes(move_points(self.source, self.changes, self.source_sha256))
+            destination.write_bytes(move_points(self.source, self.changes, self.source_sha256,
+                                                self.link_changes))
         except (OSError, ValueError) as error:
             messagebox.showerror("Route export", str(error), parent=self)
             return

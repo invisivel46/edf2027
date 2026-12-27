@@ -1477,22 +1477,28 @@ class MapEditor(tk.Tk):
                 raise ValueError("This project's route edits belong to a different source file")
 
             def save_to_project(path: Path, digest: str,
-                                changes: dict[int, tuple[float, float, float]]) -> None:
+                                changes: dict[int, tuple[float, float, float]],
+                                link_changes: dict[tuple[int, int], int]) -> None:
                 self._sync_project()
                 before = self._layout_snapshot()
                 edits = self.project.setdefault("xpath_edits", {})
-                if changes:
+                if changes or link_changes:
                     edits[filename] = {"source_path": str(path.resolve()), "source_sha256": digest,
                                        "points": {str(index): list(position)
-                                                  for index, position in changes.items()}}
+                                                  for index, position in changes.items()},
+                                       "links": {f"{source}:{slot}": target for (source, slot), target
+                                                 in link_changes.items()}}
                 else:
                     edits.pop(filename, None)
                 self._record_layout(before)
-                self.status_var.set(f"Saved {len(changes)} route point moves from {filename} to this project.")
+                self.status_var.set(f"Saved {len(changes)} point moves and {len(link_changes)} link edits "
+                                    f"from {filename} to this project.")
 
             return XPathEditor(self, source,
                                {int(index): tuple(position) for index, position in
-                                edit["points"].items()} if edit else None, save_to_project)
+                                edit.get("points", {}).items()} if edit else None, save_to_project,
+                               {tuple(map(int, key.split(":"))): target for key, target in
+                                edit.get("links", {}).items()} if edit else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open mission routes", str(error), parent=self)
             return None

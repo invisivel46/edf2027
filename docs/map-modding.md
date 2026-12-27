@@ -288,19 +288,24 @@ each action starts with a guard for the project's selected mission.
 Choose **Game files**, set the project mission, then choose **Edit mission
 routes**. The route editor opens that mission's `Mission.xPath`. Select a point
 from the list or canvas, drag it on the X/Z view, or enter X/Y/Z and choose
-**Apply**. The dashed lines connect consecutive points within each original
-group for orientation. **Undo**, **Redo**, and **Revert point** work inside the
+**Apply**. Lines show links whose relative pointers resolve to another point;
+selecting a point highlights its incoming and outgoing links. Choose an
+**Outgoing links** row, select a target point, and choose **Retarget link** to
+redirect that existing slot. **Revert link** restores its original target.
+Other link records are not drawn or changed. **Undo**, **Redo**, and **Revert point** work inside the
 route editor; **Use in Map Lab mod** adds its moves to project Undo/Redo.
 **Build mod** packages the patched file at
 `assets/Mission/M###/Mission.xPath`. **Export .xPath** writes a standalone copy.
 The extracted source is never overwritten.
 
-The editor changes only existing point coordinates. It keeps point count,
-group order, link records, names, and every other byte of the decoded file.
-It cannot yet add or remove points or edit path links. The parser read all 85
-local retail `.xPath` files, totaling 2,092 points. A Map Lab mod build moved
+The editor changes only existing point coordinates and validated link slots.
+It keeps point count, group order, names, and every other byte of the decoded
+file. It cannot yet add or remove points or create link slots. The parser read all 85
+local retail `.xPath` files, totaling 2,092 points and 1,594 resolved links.
+A Map Lab mod build moved
 M202 point #1 five units on X; only that point's X/Y/Z field bytes changed in
-the decoded 72-point file. The route override still needs an in-game behavior
+the decoded 72-point file. Link retargeting also changes only its existing
+four-byte relative pointer. The route override still needs an in-game behavior
 check before relying on it for enemy or vehicle paths.
 
 ### Edit retail mission strings and bytecode
@@ -414,8 +419,8 @@ edf2027.exe --game_data_root="E:/edf2027-stage-001"
 `default.xex` cannot be overridden. Map Lab can make same-layout DDS replacements,
 scale static DXM model geometry and its matching SSC collision, and patch BVM
 strings and supported main-code instructions. Map Lab can also move existing
-`.xPath` route points; adding points and changing links still need further
-format work.
+`.xPath` route points and retarget validated links; adding points or new links
+still needs further format work.
 
 The `launch` subcommand stages and starts the game in one step:
 

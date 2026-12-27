@@ -21,6 +21,14 @@ class PathPoint:
     z: float
 
 
+@dataclass(frozen=True)
+class PathLink:
+    source: int
+    target: int
+    slot: int
+    offset: int
+
+
 def points(data: bytes) -> tuple[PathPoint, ...]:
     """Read the contiguous 24-byte point records in a decoded XPTH file."""
     if len(data) < 20 or data[:4] != b"XPTH":
@@ -51,15 +59,42 @@ def points(data: bytes) -> tuple[PathPoint, ...]:
     return tuple(result)
 
 
+def links(data: bytes) -> tuple[PathLink, ...]:
+    """Read link slots whose relative pointer resolves to an XPTH point.
+
+    Some slots lead to other record types, including text. They are deliberately
+    omitted until their meaning is known.
+    """
+    entries = points(data)
+    addresses = {point.offset: point.index for point in entries}
+    end = entries[-1].offset + 24 if entries else 0
+    result = []
+    for point in entries:
+        relative, count = struct.unpack_from("<II", data, point.offset + 12)
+        start = point.offset + 12 + relative
+        if count > 100 or start < end or start + count * 4 > len(data):
+            continue
+        for slot_index in range(count):
+            offset = start + slot_index * 4
+            delta = struct.unpack_from("<i", data, offset)[0]
+            target = addresses.get(offset + 4 + delta)
+            if target is not None:
+                result.append(PathLink(point.index, target, slot_index, offset))
+    return tuple(result)
+
+
 def move_points(source: Path, changes: dict[int, tuple[float, float, float]],
-                expected_sha256: str) -> bytes:
-    """Return an XPTH override with only selected X/Y/Z float32 fields changed."""
+                expected_sha256: str,
+                link_changes: dict[tuple[int, int], int] | None = None) -> bytes:
+    """Return an XPTH override with selected coordinates and resolved link slots changed."""
     compressed = source.read_bytes()
     if hashlib.sha256(compressed).hexdigest() != expected_sha256:
         raise ValueError("source XPTH SHA-256 changed; reopen it before building")
     data = bytearray(decode(compressed))
     entries = points(data)
-    if not changes:
+    links_by_slot = {(link.source, link.slot): link for link in links(data)}
+    link_changes = link_changes or {}
+    if not changes and not link_changes:
         return compressed
     if any(type(index) is not int or not 0 <= index < len(entries) for index in changes):
         raise ValueError("XPTH point index is outside the source file")
@@ -68,7 +103,16 @@ def move_points(source: Path, changes: dict[int, tuple[float, float, float]],
                                          math.isfinite(value) and abs(value) <= 100000 for value in position):
             raise ValueError(f"XPTH point {index} needs finite X/Y/Z within +/-100000")
         struct.pack_into("<3f", data, entries[index].offset, *position)
+    for key, target in link_changes.items():
+        if key not in links_by_slot or type(target) is not int or not 0 <= target < len(entries):
+            raise ValueError("XPTH link change needs a resolved source slot and target point")
+        link = links_by_slot[key]
+        delta = entries[target].offset - (link.offset + 4)
+        struct.pack_into("<i", data, link.offset, delta)
     patched = bytes(data)
     if len(patched) != len(decode(compressed)) or len(points(patched)) != len(entries):
         raise ValueError("XPTH patch changed the point table")
+    patched_links = {(link.source, link.slot): link.target for link in links(patched)}
+    if any(patched_links.get(key) != target for key, target in link_changes.items()):
+        raise ValueError("XPTH patch did not preserve the edited link targets")
     return encode_literals(patched) if compressed[:4] == b"SGSL" else patched

@@ -23,13 +23,25 @@ def test_map_lab_route_editor_saves_and_undoes_point_moves(tmp_path):
         window = editor.open_xpath_editor()
         assert window is not None
         window.withdraw()
+        assert [(link.source, link.target) for link in window.links] == [(0, 1)]
         window.select(1)
+        assert "1 incoming" in window.status_var.get()
         window.x_var.set("35")
         window.y_var.set("3")
         window.z_var.set("45")
         window.apply()
+        window.select(0)
+        window.link_list.selection_set(0)
+        window.target_choice.current(0)
+        window.retarget_link()
+        assert window.link_changes == {(0, 0): 0}
+        window.undo()
+        assert window.link_changes == {}
+        window.redo()
+        assert window.link_changes == {(0, 0): 0}
         window.save_to_project()
         assert editor.project["xpath_edits"]["Mission.xPath"]["points"] == {"1": [35, 3, 45]}
+        assert editor.project["xpath_edits"]["Mission.xPath"]["links"] == {"0:0": 0}
         editor.undo_layout()
         assert editor.project["xpath_edits"] == {}
         window.destroy()
