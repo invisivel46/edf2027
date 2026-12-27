@@ -6,13 +6,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from map_editor import MapEditor
-from tests.test_xpath import sample_xpath
+from tests.test_xpath import labeled_sample_xpath
 
 
 def test_map_lab_route_editor_saves_and_undoes_point_moves(tmp_path):
     source = tmp_path / "Mission" / "M202" / "Mission.xPath"
     source.parent.mkdir(parents=True)
-    source.write_bytes(sample_xpath())
+    source.write_bytes(labeled_sample_xpath())
     try:
         editor = MapEditor()
     except tk.TclError as error:
@@ -24,6 +24,9 @@ def test_map_lab_route_editor_saves_and_undoes_point_moves(tmp_path):
         assert window is not None
         window.withdraw()
         assert [(link.source, link.target) for link in window.links] == [(0, 1)]
+        assert "Enemy" in window.listing.get(0)
+        assert "East route" in window.listing.get(0)
+        assert "East route" in window.target_choice["values"][0]
         window.select(1)
         assert "1 incoming" in window.status_var.get()
         window.x_var.set("35")

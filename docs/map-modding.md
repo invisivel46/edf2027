@@ -295,7 +295,9 @@ Choose **Game files**, set the project mission, then choose **Edit mission
 routes**. The route editor opens that mission's `Mission.xPath`. Select a point
 from the list or canvas, drag it on the X/Z view, or enter X/Y/Z and choose
 **Apply**. Lines show links whose relative pointers resolve to another point;
-selecting a point highlights its incoming and outgoing links. Choose an
+the list, target selector, and selected canvas label show readable group and
+point names from the game's XPTH file. Records without a direct text label
+remain numbered. Selecting a point highlights its incoming and outgoing links. Choose an
 **Outgoing links** row, select a target point, and choose **Retarget link** to
 redirect that existing slot. **Revert link** restores its original target.
 Other link records are not drawn or changed. **Undo**, **Redo**, and **Revert point** work inside the
@@ -308,6 +310,8 @@ The editor changes only existing point coordinates and validated link slots.
 It keeps point count, group order, names, and every other byte of the decoded
 file. It cannot yet add or remove points or create link slots. The parser read all 85
 local retail `.xPath` files, totaling 2,092 points and 1,594 resolved links.
+It reads all 278 group labels and 2,007 direct point labels; the remaining
+85 point records use backward references that the editor leaves unnamed.
 A Map Lab mod build moved
 M202 point #1 five units on X; only that point's X/Y/Z field bytes changed in
 the decoded 72-point file. Link retargeting also changes only its existing

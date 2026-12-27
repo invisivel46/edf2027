@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
 from sgsl import decode
-from xpath import PathLink, PathPoint, links, move_points, points
+from xpath import PathLink, PathPoint, group_labels, links, move_points, points
 
 
 class XPathEditor(tk.Toplevel):
@@ -24,6 +24,7 @@ class XPathEditor(tk.Toplevel):
         self.source_sha256 = hashlib.sha256(compressed).hexdigest()
         decoded = decode(compressed)
         self.entries = points(decoded)
+        self.group_labels = group_labels(decoded)
         self.links = links(decoded)
         self.changes = dict(initial or {})
         self.link_changes = dict(initial_links or {})
@@ -64,7 +65,7 @@ class XPathEditor(tk.Toplevel):
         for label, action in (("Fit", self.fit), ("Undo", self.undo), ("Redo", self.redo),
                               ("Export .xPath", self.export), ("Use in Map Lab mod", self.save_to_project)):
             ttk.Button(toolbar, text=label, command=action).pack(side="right", padx=(5, 0))
-        ttk.Label(frame, text="Move points and retarget resolved links. Other link records stay untouched. "
+        ttk.Label(frame, text="Move points and retarget resolved links. Labels come from the game file. "
                   "Drag a point or enter X/Y/Z; middle-drag pans and the wheel zooms.").pack(anchor="w", pady=(0, 8))
         body = ttk.Panedwindow(frame, orient="horizontal")
         body.pack(fill="both", expand=True)
@@ -95,7 +96,9 @@ class XPathEditor(tk.Toplevel):
         scroll.pack(side="right", fill="y")
         self.listing.bind("<<ListboxSelect>>", self.list_select)
         for point in self.entries:
-            self.listing.insert("end", f"G{point.group + 1} · #{point.index:03d}")
+            group_name = self.group_labels[point.group]
+            self.listing.insert("end", f"G{point.group + 1} {group_name or ''} · #{point.index:03d}"
+                                f" {point.label or ''}")
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=(10, 0))
         for row, (label, var) in enumerate((("X", self.x_var), ("Y", self.y_var), ("Z", self.z_var))):
@@ -113,6 +116,7 @@ class XPathEditor(tk.Toplevel):
         self.link_rows: list[PathLink] = []
         self.target_choice = ttk.Combobox(side, textvariable=self.target_var, state="readonly",
                                           values=[f"#{point.index} · G{point.group + 1}"
+                                                  f" {point.label or ''}"
                                                   for point in self.entries])
         self.target_choice.pack(fill="x", pady=(5, 0))
         link_actions = ttk.Frame(side)
@@ -174,7 +178,8 @@ class XPathEditor(tk.Toplevel):
             c.create_oval(px-radius, py-radius, px+radius, py+radius, fill=color,
                           outline="#ffffff" if point.index == self.selected else "")
             if point.index == self.selected or point.index in self.changes:
-                c.create_text(px+10, py-10, anchor="w", text=f"#{point.index}", fill=color)
+                c.create_text(px+10, py-10, anchor="w",
+                              text=f"#{point.index} {point.label or ''}", fill=color)
 
     def select(self, index: int) -> None:
         self.selected = index
@@ -190,7 +195,8 @@ class XPathEditor(tk.Toplevel):
         outgoing = sum(link.source == index for link in self.links)
         incoming = sum(self.link_changes.get((link.source, link.slot), link.target) == index
                        for link in self.links)
-        self.status_var.set(f"Group {point.group + 1}, point #{index} · "
+        self.status_var.set(f"Group {point.group + 1} {self.group_labels[point.group] or ''}, "
+                            f"point #{index} {point.label or ''} · "
                             f"{outgoing} outgoing / {incoming} incoming resolved links · "
                             f"source offset 0x{point.offset:x}")
         self.refresh_links()

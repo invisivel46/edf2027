@@ -1,4 +1,4 @@
-"""Read and move existing EDF 2017 XPTH points without changing path links."""
+"""Read and edit existing EDF 2017 XPTH points and validated path links."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ class PathPoint:
     x: float
     y: float
     z: float
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,31 @@ class PathLink:
     target: int
     slot: int
     offset: int
+
+
+def _label(data: bytes, site: int, payload_start: int) -> str | None:
+    """Read a bounded UTF-16 label from a signed, site-relative XPTH pointer."""
+    relative = struct.unpack_from("<i", data, site)[0]
+    offset = site + relative
+    if offset < payload_start or offset >= len(data) - 1 or offset % 2:
+        return None
+    chars = []
+    for position in range(offset, min(len(data) - 1, offset + 128), 2):
+        unit = struct.unpack_from("<H", data, position)[0]
+        if unit == 0:
+            return "".join(chars) or None
+        if unit < 32 or 0xD800 <= unit <= 0xDFFF:
+            return None
+        chars.append(chr(unit))
+    return None
+
+
+def group_labels(data: bytes) -> tuple[str | None, ...]:
+    """Return group names that point to readable text in the XPTH payload."""
+    entries = points(data)
+    groups, table = struct.unpack_from("<II", data, 4)
+    payload_start = entries[-1].offset + 24 if entries else table + groups * 12 + 4
+    return tuple(_label(data, table + group * 12, payload_start) for group in range(groups))
 
 
 def points(data: bytes) -> tuple[PathPoint, ...]:
@@ -54,7 +80,8 @@ def points(data: bytes) -> tuple[PathPoint, ...]:
             x, y, z = struct.unpack_from("<3f", data, offset)
             if not all(math.isfinite(value) and abs(value) <= 100000 for value in (x, y, z)):
                 raise ValueError(f"XPTH point {index} has invalid coordinates")
-            result.append(PathPoint(index, group, offset, x, y, z))
+            result.append(PathPoint(index, group, offset, x, y, z,
+                                    _label(data, offset + 20, start + total * 24)))
             index += 1
     return tuple(result)
 

@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from map_mod import build_project_mod, stage_assets, validate_project
 from sgsl import decode, encode_literals
-from xpath import links, move_points, points
+from xpath import group_labels, links, move_points, points
 
 
 def sample_xpath() -> bytes:
@@ -20,6 +20,26 @@ def sample_xpath() -> bytes:
     data.extend(struct.pack("<i", -28))
     data.extend(b"unchanged links and names")
     return bytes(data)
+
+
+def labeled_sample_xpath() -> bytes:
+    data = bytearray(sample_xpath())
+    if len(data) % 2:
+        data.append(0)
+    group_label = len(data)
+    data.extend("Enemy\0".encode("utf-16le"))
+    point_label = len(data)
+    data.extend("East route\0".encode("utf-16le"))
+    struct.pack_into("<i", data, 20, group_label - 20)
+    struct.pack_into("<i", data, 56, point_label - 56)
+    return bytes(data)
+
+
+def test_route_labels_decode_without_changing_points_or_links():
+    data = labeled_sample_xpath()
+    assert group_labels(data) == ("Enemy",)
+    assert [point.label for point in points(data)] == ["East route", None]
+    assert [(link.source, link.target) for link in links(data)] == [(0, 1)]
 
 
 @pytest.mark.parametrize("wrapped", [False, True])
