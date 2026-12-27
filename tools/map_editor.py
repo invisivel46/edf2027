@@ -34,8 +34,9 @@ from sgsl import decode
 from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 from xmap_collision import (CollisionBounds, collision_footprint,
-                            map_collision_bounds, map_collision_groups)
+                            map_collision_bounds, map_collision_groups, model_collision_mesh)
 from collision_scan import CollisionScan, latest_collision_scan
+from collision_mesh_view import CollisionMeshView
 
 
 class MapEditor(tk.Tk):
@@ -234,8 +235,12 @@ class MapEditor(tk.Tk):
                    command=self.add_collision_scan).pack(side="left", padx=(5, 0))
         ttk.Button(collision_actions, text="Import scan log…",
                    command=self.import_collision_scan).pack(side="left", padx=(5, 0))
-        ttk.Checkbutton(side, text="Show selected SSC bounds", variable=self.collision_bounds_var,
-                        command=self.draw).pack(anchor="w", pady=(3, 0))
+        collision_preview = ttk.Frame(side)
+        collision_preview.pack(fill="x", pady=(3, 0))
+        ttk.Checkbutton(collision_preview, text="Show selected SSC bounds", variable=self.collision_bounds_var,
+                        command=self.draw).pack(side="left")
+        ttk.Button(collision_preview, text="3D collision mesh",
+                   command=self.open_collision_mesh).pack(side="left", padx=(8, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -901,6 +906,22 @@ class MapEditor(tk.Tk):
         self.status_var.set(f"Loaded 7×7 collision scan: {sum(sample.hit for sample in scan.samples)} hits."
                             " Blue is lower, orange is higher, red is no hit.")
         self.draw()
+
+    def open_collision_mesh(self) -> CollisionMeshView | None:
+        if self.map_data is None or self.map_selected is None:
+            messagebox.showinfo("Collision mesh", "Open a map and select an object first.", parent=self)
+            return None
+        index = self.map_selected
+        source = (index if index < len(self.map_instances) else
+                  self.project["map_clones"][index - len(self.map_instances)]["source_index"])
+        model = self.map_models[source]
+        groups = self.map_collision_bounds.get(model.casefold(), ())
+        if not groups:
+            messagebox.showinfo("Collision mesh", "This model has no readable SSC geometry.", parent=self)
+            return None
+        data = self.map_data
+        return CollisionMeshView(self, model, self._map_transform(index), groups,
+                                 lambda group: model_collision_mesh(data, model, group))
 
     def apply(self) -> None:
         if self.mode_var.get() == "Map objects":

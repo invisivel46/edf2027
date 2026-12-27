@@ -131,6 +131,15 @@ position and yaw, including edits and clones. They are broad collision
 envelopes rather than triangle outlines; being inside one does not prove a
 collision hit. The root layout was checked across 1,253 entries in seven local
 retail maps, with no header-count mismatches.
+**3D collision mesh** opens a read-only isometric view of the selected model's
+SSC triangles. Choose a payload group, drag to pan, use the wheel to zoom, and
+switch between wireframe and filled triangles. The view applies the object's
+position and yaw. It samples at most 3,000 triangles for large models and does
+not apply pitch or roll. This is a mesh inspection tool, not collision editing.
+The parser traversed 685,314 triangles in the seven retail maps with matching
+triangle counts and no invalid vertex pointers. Some stored plane records did
+not match their three linked vertices, so the preview uses vertex positions
+and leaves plane interpretation for future editing work.
 Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,
@@ -296,6 +305,8 @@ The rebuilt game also ran `groundscan 340 -150 30 0` in Mission 1 and logged
 49 completed hits spanning Y -0.1 to 60.0. Map Lab loaded the extracted Map01
 with 11,471 objects and imported those 49 samples from
 `out/native-bridge-run/binding-validation-20261227-085314-dceedfbf/game.log`.
+For a Map01 `bd_s_1020a.Dxm` object, the desktop mesh view rendered 2,772
+triangles in its first SSC payload and 811 in its second.
 
 ### Instance table boundary
 

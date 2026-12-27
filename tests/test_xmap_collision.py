@@ -7,7 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from xmap_collision import (CollisionBounds, collision_footprint, map_collision_bounds,
-                            map_collision_groups, ssc_bounds, ssc_entry_counts)
+                            map_collision_groups, ssc_bounds, ssc_entry_counts,
+                            ssc_triangles, transform_collision_vertex)
 
 
 def _ssc(count: int) -> bytes:
@@ -23,6 +24,18 @@ def _bounded_ssc(center=(2.0, 4.0, 3.0), half=(1.0, 2.0, 2.0)) -> bytes:
     struct.pack_into("<3f", data, 52, *center)
     struct.pack_into("<3f", data, 68, *half)
     struct.pack_into("<f", data, 84, math.sqrt(sum(value * value for value in half)))
+    return bytes(data)
+
+
+def _triangle_ssc() -> bytes:
+    data = bytearray(188)
+    data[:104] = _bounded_ssc((0.5, 0, 0.5), (0.5, 0, 0.5))
+    struct.pack_into("<4I", data, 88, 1, 52, 0, 0)
+    struct.pack_into("<4iI", data, 104, 20, 36, 52, 68, 0x10000)
+    for offset, vertex in zip((124, 140, 156, 172),
+                              ((0, 0, 0, 1), (1, 0, 0, 1),
+                               (0, 0, 1, 1), (0, 1, 0, 0))):
+        struct.pack_into("<4f", data, offset, *vertex)
     return bytes(data)
 
 
@@ -56,3 +69,14 @@ def test_root_bounds_and_rotated_footprint():
     invalid = bytearray(payload)
     struct.pack_into("<f", invalid, 84, 99)
     assert ssc_bounds(bytes(invalid)) == ()
+
+
+def test_triangle_tree_and_world_transform():
+    mesh = ssc_triangles(_triangle_ssc())
+    assert (mesh.total, mesh.parts, len(mesh.triangles)) == (1, 1, 1)
+    assert mesh.triangles[0].vertices == ((0, 0, 0), (1, 0, 0), (0, 0, 1))
+    assert transform_collision_vertex((1, 2, 3), (10, 4, 20, 0, 90, 0)) == pytest.approx((7, 6, 21))
+    invalid = bytearray(_triangle_ssc())
+    struct.pack_into("<i", invalid, 104, 1000)
+    with pytest.raises(ValueError, match="outside"):
+        ssc_triangles(bytes(invalid))
