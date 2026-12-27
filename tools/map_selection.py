@@ -56,3 +56,21 @@ def move_transforms(
 ) -> dict[int, list[float]]:
     return {index: [round(x + dx, 4), y, round(z + dz, 4), rx, ry, rz]
             for index, (x, y, z, rx, ry, rz) in originals.items()}
+
+
+def rotate_transforms(
+    originals: dict[int, tuple[float, float, float, float, float, float]],
+    degrees: int,
+) -> dict[int, list[float]]:
+    """Turn a selected layout around its X/Z bounding-box center."""
+    if degrees not in (-90, 90):
+        raise ValueError("group rotation must be -90 or 90 degrees")
+    if not originals:
+        return {}
+    xs = [transform[0] for transform in originals.values()]
+    zs = [transform[2] for transform in originals.values()]
+    cx, cz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
+    direction = degrees // 90
+    return {index: [round(cx - direction * (z - cz), 4), y,
+                    round(cz + direction * (x - cx), 4), rx, ry + degrees, rz]
+            for index, (x, y, z, rx, ry, rz) in originals.items()}

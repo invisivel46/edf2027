@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from map_selection import move_transforms, script_objects, script_zones, select_rectangle
+from map_selection import move_transforms, rotate_transforms, script_objects, script_zones, select_rectangle
 
 
 def test_rectangle_selects_the_same_objects_in_either_drag_direction():
@@ -18,6 +18,19 @@ def test_group_move_preserves_height_and_rotation():
         2: [25, 4, 10, 1, 2, 3],
         7: [10, 0, -2, 0, 90, 0],
     }
+
+
+def test_group_rotation_preserves_spacing_and_turns_model_yaw():
+    transforms = {2: (0, 4, 10, 1, 15, 3), 7: (20, 0, 10, 0, 90, 0)}
+    assert rotate_transforms(transforms, 90) == {
+        2: [10, 4, 0, 1, 105, 3],
+        7: [10, 0, 20, 0, 180, 0],
+    }
+    assert rotate_transforms(transforms, -90) == {
+        2: [10, 4, 20, 1, -75, 3],
+        7: [10, 0, 0, 0, 0, 0],
+    }
+    assert transforms[2] == (0, 4, 10, 1, 15, 3)
 
 
 def test_waitnear_zones_only_include_valid_commands():

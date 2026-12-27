@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_history import LayoutHistory
-from map_selection import move_transforms, script_objects, script_zones, select_rectangle
+from map_selection import move_transforms, rotate_transforms, script_objects, script_zones, select_rectangle
 from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
                  point_in_profile, profile_footprint)
 from dds_preview import preview_ppm
@@ -175,6 +175,11 @@ class MapEditor(tk.Tk):
         ttk.Button(model_actions, text="Find next", command=self.find_model).pack(side="left")
         ttk.Button(model_actions, text="Revert moves", command=self.revert_map_moves).pack(side="left", padx=(5, 0))
         ttk.Button(model_actions, text="Textures…", command=self.open_textures).pack(side="left", padx=(5, 0))
+        group_actions = ttk.Frame(side)
+        group_actions.pack(fill="x", pady=(6, 0))
+        ttk.Button(group_actions, text="Duplicate group", command=self.duplicate_map_group).pack(side="left")
+        ttk.Button(group_actions, text="Rotate -90°", command=lambda: self.rotate_map_group(-90)).pack(side="left", padx=(5, 0))
+        ttk.Button(group_actions, text="Rotate +90°", command=lambda: self.rotate_map_group(90)).pack(side="left", padx=(5, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -992,6 +997,53 @@ class MapEditor(tk.Tk):
         self._record_layout(before)
         self._select_map(self._map_total() - 1)
         self.status_var.set(f"Duplicated {self.map_models[source_index]} as object #{self.map_selected}; drag to move.")
+
+    def _active_map_selection(self) -> list[int]:
+        removed = set(self.project.get("map_removed", []))
+        return sorted(index for index in self.map_selection
+                      if index not in removed and 0 <= index < self._map_total())
+
+    def duplicate_map_group(self) -> None:
+        selected = self._active_map_selection()
+        if not selected:
+            messagebox.showinfo("Duplicate group", "Select map objects first. Right-drag to select a block.")
+            return
+        source_indices = [index if index < len(self.map_instances) else
+                          self.project["map_clones"][index - len(self.map_instances)]["source_index"]
+                          for index in selected]
+        unsupported = [index for index, source in zip(selected, source_indices)
+                       if self.map_instances[source].extra != 0xFFFFFFFF]
+        if unsupported:
+            messagebox.showerror("Cannot duplicate group",
+                                 f"Object #{unsupported[0]} has linked metadata and cannot be cloned.")
+            return
+        before = self._layout_snapshot()
+        first_new = self._map_total()
+        clones = self.project.setdefault("map_clones", [])
+        for index, source in zip(selected, source_indices):
+            transform = list(self._map_transform(index))
+            transform[0] = round(transform[0] + 20, 4)
+            clones.append({"source_index": source, "transform": transform})
+        self._record_layout(before)
+        self.map_selection = set(range(first_new, self._map_total()))
+        self._select_map(first_new, keep_selection=True)
+        self.status_var.set(f"Duplicated {len(selected)} objects 20 units east. Drag the highlighted group to place it.")
+
+    def rotate_map_group(self, degrees: int) -> None:
+        selected = self._active_map_selection()
+        if not selected:
+            messagebox.showinfo("Rotate group", "Select map objects first. Right-drag to select a block.")
+            return
+        before = self._layout_snapshot()
+        changed = rotate_transforms({index: self._map_transform(index) for index in selected}, degrees)
+        for index, transform in changed.items():
+            if index < len(self.map_instances):
+                self.project.setdefault("map_changes", {})[str(index)] = transform
+            else:
+                self.project["map_clones"][index - len(self.map_instances)]["transform"] = transform
+        self._record_layout(before)
+        self._select_map(self.map_selected if self.map_selected in changed else selected[0], keep_selection=True)
+        self.status_var.set(f"Rotated {len(selected)} map objects {degrees:+d}° around the group center.")
 
     def stamp_map_object(self, px: float, py: float) -> None:
         model = self.model_var.get()

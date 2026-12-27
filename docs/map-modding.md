@@ -61,7 +61,12 @@ them. Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,
 then drag any highlighted object to move the group together. **Snap 10** applies
-to the group offset. Edited instances appear orange. **Duplicate** adds a new
+to the group offset. **Duplicate group** copies every selected object 20 units
+east, keeps their spacing and rotation, and selects the new block for dragging.
+Objects with linked metadata cannot be duplicated; the editor checks the whole
+selection before changing the project. **Rotate -90°** and **Rotate +90°** turn
+selected objects and their model yaw around the center of the selected layout.
+These actions support undo and redo. Edited instances appear orange. **Duplicate** adds a new
 instance of the selected model, offset 10 units so it can be dragged into place.
 New instances are blue diamonds. **Delete** marks selected original instances
 for removal, or restores them if already removed; removed objects appear as red
