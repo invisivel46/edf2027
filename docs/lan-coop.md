@@ -1,7 +1,7 @@
 # LAN co-op prototype
 
 This prototype sends a remote controller to guest player 2 and streams the
-host's EDF2027 window to the remote PC. It uses the game's existing multi-pad
+host's EDF2027 window and game audio to the remote PC. It uses the game's existing multi-pad
 input path; the simulation runs on the host. The game renders two side-by-side
 views in Cooperative Play, and both players see that full host window. It is
 designed for a trusted local network.
@@ -14,15 +14,15 @@ mode in [building.md](building.md). For the easiest setup, open Map Lab's **Mod
 loader** (or run `python tools/mod_loader_ui.py`), choose the extracted game
 folder and the rebuilt `edf2027.exe`, then click **Host LAN co-op**. Select mods
 first if both players should use a custom map. The loader generates a fresh
-session token, starts the video host, launches the game, and copies the guest
+session token, starts the video and audio hosts, launches the game, and copies the guest
 join command to the clipboard. With no mods selected it uses the extracted game
-folder directly. The video host stops when the game exits. Keep the loader
+folder directly. Both streams stop when the game exits. Keep the loader
 process open while playing.
 
 For manual setup, start the new executable with:
 
 ```powershell
-edf2027.exe --game_data_root="E:/path/to/extracted" --edf_net_pad_port=34817 --edf_net_pad_token=0123456789abcdef
+edf2027.exe --game_data_root="E:/path/to/extracted" --edf_net_pad_port=34817 --edf_net_pad_token=0123456789abcdef --edf_net_audio_port=34819
 ```
 
 Start video sharing in a second terminal on the host:
@@ -31,7 +31,18 @@ Start video sharing in a second terminal on the host:
 python tools/lan_video.py --port 34818 --token 0123456789abcdef
 ```
 
-Allow the two selected ports on the local firewall. The host needs Python,
+Start the audio relay in a third terminal:
+
+```powershell
+python tools/lan_audio.py --port 34820 --ingest-port 34819 --token 0123456789abcdef
+```
+
+The relay receives game audio on localhost UDP 34819 and serves an authenticated
+guest stream on TCP 34820. The native
+game sends only its mixed audio to the local relay; no system audio is captured.
+
+Allow TCP 34818 and 34820 and UDP 34817 on the local firewall. UDP 34819 is
+bound to localhost only. The host needs Python,
 Pillow and pywin32 for window capture (`python -m pip install pillow pywin32`).
 Use a fresh random 16 digit hex token
 per session, for example `python -c "import secrets; print(secrets.token_hex(8))"`.
@@ -48,8 +59,9 @@ python tools/lan_client.py 192.168.1.10 --token 0123456789abcdef
 ```
 
 Replace `192.168.1.10` with the host's LAN IP and use the same token. The client
-needs Python and Pillow. `--slot 0` uses its first XInput controller; slots 1–3
-are available. `--video-port` and `--pad-port` select nondefault ports.
+needs Python, Pillow and sounddevice (`python -m pip install pillow sounddevice`).
+`--slot 0` uses its first XInput controller; slots 1–3 are available.
+`--video-port`, `--audio-port` and `--pad-port` select nondefault ports.
 
 Connect the client before choosing a game mode on the host. On the host choose
 **New Game → Cooperative Play**. When the game says “Press START on Player 2's
@@ -67,8 +79,10 @@ can reconnect using the same session token.
 
 ## Current limits
 
-- LAN video is JPEG at 15 FPS by default. It has no audio channel yet.
-- The video and input channels are not encrypted. Keep them on a trusted LAN;
+- LAN video is JPEG at 15 FPS by default. Audio is uncompressed 48 kHz stereo
+  PCM; expect roughly 1.5 Mbit/s plus framing and network overhead. The audio
+  relay has a local synthetic test, but still needs a two-PC game playtest.
+- The video, audio and input channels are not encrypted. Keep them on a trusted LAN;
   this build does not provide internet matchmaking or secure internet hosting.
 - A rebuilt executable was tested against extracted game assets on 2026-12-27.
   An authenticated synthetic player 2 stream pressed Start at the game's
@@ -78,10 +92,12 @@ can reconnect using the same session token.
   A two-PC session with an actual second controller and the video client still
   needs a playtest.
 - The wire protocol, Windows UDP receiver on loopback, screenshot capture,
-  video authentication, and frame streaming have independent tests. The
+  video authentication, audio authentication, and frame streaming have independent tests. The
   published build's actual Direct3D window was captured successfully with the
   video host method. The new mod-loader host path was also smoke-tested locally
   with the rebuilt executable: it launched the game, authenticated a loopback
   video client, delivered a JPEG frame, and stopped the server after game exit.
+- A local game run delivered 3,000 PCM frames through the authenticated audio
+  relay; 1,551 contained nonzero samples. No host system audio was recorded.
 - For map mods, both players view the host's game and its staged assets. The
   client does not need a second copy of the game for this prototype.

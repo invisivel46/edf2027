@@ -12,16 +12,18 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from lan_audio import CHANNELS, FRAME_BYTES, SAMPLE_RATE
 from lan_video import recv_exact, recv_frame
 from net_pad_client import PadState, XInputState, pack_packet
 
 
 class LanClient(tk.Tk):
-    def __init__(self, host: str, video_port: int, pad_port: int, token: str, slot: int) -> None:
+    def __init__(self, host: str, video_port: int, pad_port: int, audio_port: int,
+                 token: str, slot: int) -> None:
         super().__init__()
         self.title("EDF2027 LAN Co-op Client")
         self.geometry("1100x690")
-        self.host, self.video_port, self.pad_port = host, video_port, pad_port
+        self.host, self.video_port, self.pad_port, self.audio_port = host, video_port, pad_port, audio_port
         self.token, self.slot = token, slot
         self.frames: queue.Queue[bytes] = queue.Queue(maxsize=2)
         self.stop = threading.Event()
@@ -33,6 +35,7 @@ class LanClient(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         threading.Thread(target=self._video_worker, daemon=True).start()
         threading.Thread(target=self._pad_worker, daemon=True).start()
+        threading.Thread(target=self._audio_worker, daemon=True).start()
         self.after(30, self._show_frame)
 
     def _video_worker(self) -> None:
@@ -80,6 +83,25 @@ class LanClient(tk.Tk):
         except (OSError, ValueError, AttributeError) as error:
             self.after(0, lambda error=error: self.status.set(f"Controller unavailable: {error}"))
 
+    def _audio_worker(self) -> None:
+        try:
+            import sounddevice as sd
+            with socket.create_connection((self.host, self.audio_port), timeout=5) as connection:
+                connection.sendall(self.token.encode("ascii") + b"\n")
+                if recv_exact(connection, 3) != b"OK\n":
+                    raise ConnectionError("audio token rejected")
+                connection.settimeout(10)
+                with sd.RawOutputStream(samplerate=SAMPLE_RATE, channels=CHANNELS,
+                                        dtype="int16", blocksize=256, latency="low") as output:
+                    while not self.stop.is_set():
+                        size = int.from_bytes(recv_exact(connection, 4), "little")
+                        if size != FRAME_BYTES:
+                            raise ValueError("invalid audio frame size")
+                        output.write(recv_exact(connection, size))
+        except Exception as error:
+            if not self.stop.is_set():
+                self.after(0, lambda error=error: self.status.set(f"Audio unavailable: {error}"))
+
     def _show_frame(self) -> None:
         try:
             data = self.frames.get_nowait()
@@ -103,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("host", help="LAN IP of the PC running EDF2027")
     parser.add_argument("--video-port", type=int, default=34818)
     parser.add_argument("--pad-port", type=int, default=34817)
+    parser.add_argument("--audio-port", type=int, default=34820)
     parser.add_argument("--token", required=True)
     parser.add_argument("--slot", type=int, default=0, choices=range(4), metavar="0-3")
     args = parser.parse_args(argv)
@@ -111,9 +134,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError
     except ValueError:
         parser.error("token must be 16 nonzero hex digits")
-    if not 1 <= args.video_port <= 65535 or not 1 <= args.pad_port <= 65535:
+    if not all(1 <= port <= 65535 for port in (args.video_port, args.pad_port, args.audio_port)):
         parser.error("ports must be 1..65535")
-    LanClient(args.host, args.video_port, args.pad_port, args.token, args.slot).mainloop()
+    LanClient(args.host, args.video_port, args.pad_port, args.audio_port, args.token, args.slot).mainloop()
     return 0
 
 

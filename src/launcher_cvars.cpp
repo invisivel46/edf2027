@@ -30,6 +30,9 @@ REXCVAR_DEFINE_INT32(edf_net_pad_port, 0, "EDF2027",
     .range(0, 65535);
 REXCVAR_DEFINE_STRING(edf_net_pad_token, "", "EDF2027",
                       "LAN co-op input: 16 hex digit session token (restart to change; supply per launch)");
+REXCVAR_DEFINE_INT32(edf_net_audio_port, 0, "EDF2027",
+                     "LAN co-op audio: local UDP relay port (0 disables; restart to change)")
+    .range(0, 65535);
 REXCVAR_DEFINE_BOOL(edf_rumble, true, "EDF2027", "Enable controller vibration");
 REXCVAR_DEFINE_INT32(edf_frame_pacer_spin_us, 250, "EDF2027",
                      "Minimum busy-wait margin of the frame limiter in microseconds; the margin adapts above it to the timer's observed oversleep").range(0, 2000);

@@ -144,7 +144,7 @@ set(EDF2027_SOURCES
 )
 
 if(WIN32)
-    list(APPEND EDF2027_SOURCES src/net_pad.cpp)
+    list(APPEND EDF2027_SOURCES src/net_pad.cpp src/lan_audio_system.cpp)
     add_library(edf_native_sdk_ui STATIC src/native_graphics/native_immediate_drawer.cpp src/native_graphics/native_backend_immediate_drawer.cpp)
     target_link_libraries(edf_native_sdk_ui PUBLIC edf_native_d3d11 rex::runtime)
     add_executable(edf2027 WIN32 ${EDF2027_SOURCES})

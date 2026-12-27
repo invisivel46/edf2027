@@ -229,15 +229,16 @@ class ModLoader(tk.Toplevel):
             self.status_var.set(message)
             if session:
                 self.lan_session = session
-                command = join_command(lan_address(), session.token, session.pad_port, session.video_port)
+                command = join_command(lan_address(), session.token, session.pad_port,
+                                       session.video_port, session.audio_port)
                 self.clipboard_clear()
                 self.clipboard_append(command)
                 self.status_var.set(message + " LAN join command copied to clipboard.")
                 def watch() -> None:
                     session.process.wait()
-                    session.stop_video()
+                    session.stop_streams()
                     try:
-                        self.after(0, lambda: self.status_var.set("LAN session ended; video host stopped."))
+                        self.after(0, lambda: self.status_var.set("LAN session ended; video and audio hosts stopped."))
                     except RuntimeError:
                         pass
 

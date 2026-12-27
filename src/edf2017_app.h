@@ -19,6 +19,9 @@
 #include "diagnostics.h"
 #include "kernel_tick_timer.h"
 #include "launcher.h"
+#if defined(_WIN32)
+#include "lan_audio_system.h"
+#endif
 #include "pause_menu.h"
 #include "perf_overlay.h"
 #include "scripted_input.h"
@@ -188,7 +191,11 @@ class Edf2017App : public rex::ReXApp {
     rex::cvar::SetFlagByName("edf_native_publish_frames","true");
     edf::native::ResolveNativeRendererPreset();  // once, after the migrations above; logs the effective flags
 #endif
+#if defined(_WIN32)
+    config.audio_factory = REX_AUDIO_BACKEND(edf::net::LanAudioSystem);
+#else
     config.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
+#endif
     config.input_factory = REX_INPUT_BACKEND(CreateEdfInputSystem);  // SDL + NOP + optional scripted pad (EDF_INPUT_SCRIPT)
   }
 
