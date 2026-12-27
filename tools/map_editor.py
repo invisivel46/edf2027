@@ -34,6 +34,7 @@ from sgsl import decode
 from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 from xmap_collision import map_collision_groups
+from collision_scan import CollisionScan, latest_collision_scan
 
 
 class MapEditor(tk.Tk):
@@ -53,6 +54,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models: list[str] = []
         self.map_collision_groups: dict[str, tuple[int, ...]] = {}
+        self.collision_scan: CollisionScan | None = None
         self.safe_templates: dict[str, int] = {}
         self.map_profiles: dict[str, ModelProfile] = {}
         self.map_textures: dict[str, TextureInfo] = {}
@@ -225,8 +227,10 @@ class MapEditor(tk.Tk):
         collision_actions.pack(fill="x", pady=(5, 0))
         ttk.Button(collision_actions, text="Add collision probe",
                    command=self.add_collision_probe).pack(side="left")
-        ttk.Label(collision_actions, text="Check selected X/Z in game log").pack(
-            side="left", padx=(8, 0))
+        ttk.Button(collision_actions, text="Add 7×7 scan",
+                   command=self.add_collision_scan).pack(side="left", padx=(5, 0))
+        ttk.Button(collision_actions, text="Import scan log…",
+                   command=self.import_collision_scan).pack(side="left", padx=(5, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -346,6 +350,8 @@ class MapEditor(tk.Tk):
         if self.map_instances and self.mode_var.get() == "Map objects":
             if self.footprints_var.get() and self.map_profiles:
                 self._draw_footprints(width, height)
+            if self.collision_scan is not None:
+                self._draw_collision_scan()
             changed = self.project.get("map_changes", {})
             removed = set(self.project.get("map_removed", []))
             highlighted_model = self.model_var.get()
@@ -418,6 +424,23 @@ class MapEditor(tk.Tk):
         c.create_rectangle(0, 0, min(width, 475), 24, fill="#101923", outline="")
         c.create_text(10, 12, anchor="w", text="X →   Z ↑   •   .xRes model footprints",
                       fill="#dce8ee", font=("Segoe UI", 10))
+
+    def _draw_collision_scan(self) -> None:
+        scan = self.collision_scan
+        if scan is None:
+            return
+        hits = [sample.y for sample in scan.samples if sample.hit]
+        low, high = (min(hits), max(hits)) if hits else (0.0, 0.0)
+        half_cell = scan.radius * self.scale / 6
+        for sample in scan.samples:
+            px, py = self._point(sample.x, sample.z)
+            if sample.hit:
+                fraction = (sample.y - low) / (high - low) if high > low else 0.5
+                color = f"#{int(38 + 174 * fraction):02x}{int(130 - 52 * fraction):02x}{int(196 - 127 * fraction):02x}"
+            else:
+                color = "#813a45"
+            self.canvas.create_rectangle(px-half_cell, py-half_cell, px+half_cell, py+half_cell,
+                                         fill=color, outline="#14242b")
 
     def _profile_for(self, index: int) -> ModelProfile | None:
         if index < len(self.map_instances):
@@ -818,6 +841,44 @@ class MapEditor(tk.Tk):
         self.insert_script_command(f"groundprobe {x:g} {z:g} {y:g}")
         self.status_var.set(f"Added a game collision probe at X {x:g}, Z {z:g}.")
 
+    def add_collision_scan(self) -> None:
+        if self.map_selected is None or not self.map_instances:
+            messagebox.showinfo("Collision scan", "Select a map object first.", parent=self)
+            return
+        x, y, z = self._map_transform(self.map_selected)[:3]
+        profile = self._profile_for(self.map_selected)
+        size = max(profile.bounds[3] - profile.bounds[0],
+                   profile.bounds[5] - profile.bounds[2]) if profile else 50
+        radius = min(300, max(10, math.ceil(size / 2 + 5)))
+        if max(abs(x), abs(z)) + radius > 100000:
+            messagebox.showerror("Collision scan", "Selected object is too close to the world limit.", parent=self)
+            return
+        self.insert_script_command(f"groundscan {x:g} {z:g} {radius:g} {y:g}")
+        self.status_var.set(f"Added a 7×7 game collision scan centered at X {x:g}, Z {z:g}.")
+
+    def import_collision_scan(self) -> None:
+        if not self.map_instances:
+            messagebox.showinfo("Collision scan", "Open a map before importing a scan.", parent=self)
+            return
+        chosen = filedialog.askopenfilename(title="Import groundscan game log",
+                                            filetypes=[("Game log", "*.log"), ("Text", "*.txt"),
+                                                       ("All files", "*.*")])
+        if not chosen:
+            return
+        try:
+            scan = latest_collision_scan(Path(chosen).read_text(encoding="utf-8", errors="replace"))
+        except OSError as error:
+            messagebox.showerror("Collision scan", str(error), parent=self)
+            return
+        if scan is None:
+            messagebox.showerror("Collision scan", "No complete groundscan block found in this log.", parent=self)
+            return
+        self.collision_scan = scan
+        self.mode_var.set("Map objects")
+        self.status_var.set(f"Loaded 7×7 collision scan: {sum(sample.hit for sample in scan.samples)} hits."
+                            " Blue is lower, orange is higher, red is no hit.")
+        self.draw()
+
     def apply(self) -> None:
         if self.mode_var.get() == "Map objects":
             if self.map_selected is not None:
@@ -895,6 +956,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models = []
         self.map_collision_groups = {}
+        self.collision_scan = None
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -927,6 +989,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models = []
         self.map_collision_groups = {}
+        self.collision_scan = None
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -1524,6 +1587,7 @@ class MapEditor(tk.Tk):
         self.map_source, self.map_data, self.map_instances = source, data, found
         self.map_models = models
         self.map_collision_groups = collisions
+        self.collision_scan = None
         self.safe_templates = {}
         for index, instance in enumerate(found):
             if instance.extra == 0xFFFFFFFF:

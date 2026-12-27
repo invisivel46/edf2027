@@ -148,6 +148,19 @@ def _check(words: list[str]) -> str | None:
     elif name == "groundprobe":
         if len(args) not in (2, 3) or not all(_number(value, -100000, 100000) for value in args):
             return "groundprobe needs x z [base_y] within +/-100000"
+    elif name == "groundscan":
+        if len(args) not in (2, 3, 4) or not all(
+                _number(value, -100000, 100000) for value in args[:2]):
+            return "groundscan needs x z [radius] [base_y] within +/-100000"
+        if len(args) >= 3 and not _number(args[2], 1, 300):
+            return "groundscan radius must be 1..300"
+        if len(args) == 4 and not _number(args[3], -100000, 100000):
+            return "groundscan base_y must be within +/-100000"
+        values = [float(value[:-1] if value.endswith(("f", "F")) else value)
+                  for value in args[:3]]
+        radius = values[2] if len(values) >= 3 else 30
+        if max(abs(values[0]), abs(values[1])) + radius > 100000:
+            return "groundscan grid extends beyond +/-100000 world units"
     elif name == "god":
         if len(args) > 1 or (args and args[0].casefold() not in
                              ("on", "off", "1", "0", "true", "false", "yes", "no")):

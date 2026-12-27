@@ -845,6 +845,38 @@ void RegisterGameCommands(Registry& r) {
            in.Print(Fmt("groundprobe: x=%.2f z=%.2f hit=%s y=%.2f", x, z,
                         hit ? "yes" : "no", y));
          }});
+  r.Add({.name = "groundscan", .usage = "groundscan <x> <z> [radius] [base_y]",
+          .help = "Sample a 7x7 collision-height grid for Map Lab's log importer",
+          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                   {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                   {.name = "radius", .type = ArgType::Float, .optional = true, .min = 1, .max = 300},
+                   {.name = "base_y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+          .flags = kEngine | kMission, .handler = [](Invocation& in) {
+            auto& ctx = *static_cast<ExecContext*>(in.host());
+            GuestCalls g(*ctx.frame->ctx, ctx.frame->base);
+            const float x = float(in.number(0)), z = float(in.number(1));
+            const float radius = in.has(2) ? float(in.number(2)) : 30.0f;
+            const float base_y = in.has(3) ? float(in.number(3)) : 0.0f;
+            if (std::abs(x) + radius > 100000.0f || std::abs(z) + radius > 100000.0f) {
+              in.Error("groundscan: grid extends beyond +/-100000 world units");
+              return;
+            }
+            in.Print(Fmt("groundscan: begin x=%.2f z=%.2f radius=%.2f base_y=%.2f n=7",
+                         x, z, radius, base_y));
+            int hits = 0;
+            for (int iz = -3; iz <= 3; ++iz) {
+              for (int ix = -3; ix <= 3; ++ix) {
+                const float sx = x + radius * float(ix) / 3.0f;
+                const float sz = z + radius * float(iz) / 3.0f;
+                bool hit = false;
+                const float y = GroundY(g, sx, base_y, sz, &hit);
+                hits += hit;
+                in.Print(Fmt("groundscan: sample x=%.2f z=%.2f hit=%s y=%.2f",
+                             sx, sz, hit ? "yes" : "no", y));
+              }
+            }
+            in.Print(Fmt("groundscan: end samples=49 hits=%d", hits));
+          }});
   r.Add({.name = "teleport", .usage = "teleport <x> <y> <z>", .help = "Move the player (see 'pos')",
          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},

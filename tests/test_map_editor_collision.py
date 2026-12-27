@@ -33,3 +33,35 @@ def test_collision_counts_appear_for_selected_and_browsed_models(tmp_path):
         assert listing.item("0", "values")[2] == "1 + 26"
     finally:
         editor.destroy()
+
+
+def test_scan_command_and_log_overlay(tmp_path, monkeypatch):
+    try:
+        editor = MapEditor()
+    except tk.TclError as error:
+        pytest.skip(f"Tk unavailable: {error}")
+    editor.withdraw()
+    try:
+        editor.map_source = tmp_path / "Map01.xMap"
+        editor.map_instances = [SimpleNamespace(index=0, x=340, y=0, z=-150,
+                                                rx=0, ry=0, rz=0, extra=0xFFFFFFFF)]
+        editor.map_models = ["building.Dxm"]
+        editor.mode_var.set("Map objects")
+        editor._select_map(0)
+        editor.add_collision_scan()
+        assert "groundscan 340 -150 30 0" in editor.script_text.get("1.0", "end")
+        lines = ["groundscan: begin x=340.00 z=-150.00 radius=30.00 base_y=0.00 n=7"]
+        for iz in range(-3, 4):
+            for ix in range(-3, 4):
+                lines.append(f"groundscan: sample x={340+ix*10:.2f} z={-150+iz*10:.2f} "
+                             "hit=yes y=1.00")
+        lines.append("groundscan: end samples=49 hits=49")
+        log = tmp_path / "game.log"
+        log.write_text("\n".join(lines), encoding="utf-8")
+        monkeypatch.setattr("map_editor.filedialog.askopenfilename", lambda **kwargs: str(log))
+        editor.import_collision_scan()
+        assert editor.collision_scan is not None
+        assert len(editor.collision_scan.samples) == 49
+        assert "49 hits" in editor.status_var.get()
+    finally:
+        editor.destroy()

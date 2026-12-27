@@ -104,6 +104,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `pos` | engine, mission | player position, view heading, health |
 | `players` | engine, mission | count and list live player objects, positions, and health |
 | `groundprobe <x> <z> [base_y]` | engine, mission | report the first collision height hit by a downward sweep at X/Z |
+| `groundscan <x> <z> [radius] [base_y]` | engine, mission | log a bounded 7×7 collision-height grid for Map Lab; radius defaults to 30 and is limited to 300 |
 | `teleport <x> <y> <z>` | engine, mission, cheat | move the player |
 | `destroy <radius R \| all \| nearest [n] \| R> [max]` | engine, mission, cheat | collapse buildings |
 | `effects <count> [radius] [scale] [per_tick]` | engine, mission, cheat | explosion effects |

@@ -154,6 +154,13 @@ command at the script cursor using that object's current X/Z and Y. Run the
 script in the game to log the first downward collision hit at that point.
 This samples one point of the game's collision world; it is not a complete
 collision mesh preview.
+**Add 7×7 scan** inserts `groundscan` for the selected object with a radius
+based on its model footprint. Run the script in a mission, then choose
+**Import scan log…** and open the game's `game.log`. Map Lab shows measured
+heights over the map: blue for lower hits, orange for higher hits, and red
+for misses. It imports the latest complete scan in the log. The preview is
+temporary and is cleared when another map or project opens. Its 49 points
+do not replace a collision mesh.
 To place several copies of a model, choose it under **Model**, enable **Stamp
 model**, and left-click the map. **Snap 10** also applies to stamped positions.
 Each stamp uses a compatible original instance as its template; the status line
@@ -278,6 +285,10 @@ still need individual checks; the editor does not rewrite collision meshes.
 Local logs are
 `out/native-bridge-run/binding-validation-20261227-082959-81354259/game.log`
 and `out/native-bridge-run/binding-validation-20261227-083203-4f715c43/game.log`.
+The rebuilt game also ran `groundscan 340 -150 30 0` in Mission 1 and logged
+49 completed hits spanning Y -0.1 to 60.0. Map Lab loaded the extracted Map01
+with 11,471 objects and imported those 49 samples from
+`out/native-bridge-run/binding-validation-20261227-085314-dceedfbf/game.log`.
 
 ### Instance table boundary
 
