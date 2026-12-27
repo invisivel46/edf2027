@@ -323,6 +323,11 @@ Missing dependencies, cycles, duplicate IDs, and `default.xex` overrides fail
 before staging.
 Staging writes `edf2027.mods.txt` in the output game folder so the in-game
 F1 **Map Lab** page can list the active packs and their versions.
+It also copies each selected pack's `scripts/mission.cfg` into
+`edf2027_mod_scripts/<pack-id>.cfg` inside the staged game folder. The in-game
+page offers **Run selected pack script** for those packs. This runs that pack's
+mission script again in the current mission; repeated spawn commands create
+additional waves. Staged map and texture assets still require a game restart.
 On that page, **Browse .cfg** opens a file picker for a Map Lab script export;
 **Run script and resume** starts it in the current mission. Map assets still
 load from the staged game folder at startup.

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from mod_manager import (combine_scripts, discover_mods, preview_assets,
+from mod_manager import (combine_scripts, discover_mods, preview_assets, read_mod,
                          resolve_mods, resolve_selected_mods, stage_mods)
 
 
@@ -48,6 +48,23 @@ class ModManagerTests(unittest.TestCase):
             self.assertEqual(len(conflicts), 1)
             self.assertEqual((output / "edf2027.mods.txt").read_text(encoding="utf-8"),
                              "EDF2027_MOD_STAGE_V1\nbase\tbase\t1.0\ncity\tcity\t1.0\n")
+            self.assertEqual((output / "edf2027_mod_scripts" / "city.cfg").read_text(),
+                             "spawn ant 1 0 0 0\n")
+            self.assertFalse((output / "edf2027_mod_scripts" / "base.cfg").exists())
+
+    def test_mod_assets_cannot_override_staged_script_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game = root / "game"
+            game.mkdir()
+            (game / "default.xex").write_bytes(b"xex")
+            mod_root = root / "mod"
+            make_mod(mod_root, "pack")
+            reserved = mod_root / "assets" / "edf2027_mod_scripts"
+            reserved.mkdir(parents=True)
+            (reserved / "pack.cfg").write_text("mark unexpected\n")
+            with self.assertRaisesRegex(ValueError, "cannot replace edf2027_mod_scripts"):
+                stage_mods(game, [read_mod(mod_root)], root / "output")
 
     def test_missing_dependency_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:

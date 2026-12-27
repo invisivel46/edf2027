@@ -10,6 +10,7 @@ import shutil
 
 
 MOD_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+STAGED_SCRIPTS = "edf2027_mod_scripts"
 STAGE_MANIFEST = "edf2027.mods.txt"
 
 
@@ -119,6 +120,8 @@ def _assets(mod: Mod) -> dict[str, tuple[Path, Path]]:
         key = relative.as_posix().casefold()
         if key == STAGE_MANIFEST.casefold():
             raise ValueError(f"{mod.id} cannot replace {STAGE_MANIFEST}")
+        if relative.parts[0].casefold() == STAGED_SCRIPTS.casefold():
+            raise ValueError(f"{mod.id} cannot replace {STAGED_SCRIPTS}")
         if key in result:
             raise ValueError(f"{mod.id} has duplicate asset path ignoring case: {relative}")
         result[key] = (relative, path)
@@ -146,9 +149,18 @@ def stage_mods(game_root: Path, mods: list[Mod], output: Path) -> tuple[int, int
         raise ValueError("output already exists; choose a fresh folder")
     if output == game_root or game_root in output.parents or output in game_root.parents:
         raise ValueError("output must be outside the original game folder")
+    if (game_root / STAGED_SCRIPTS).exists():
+        raise ValueError(f"game root already contains reserved {STAGED_SCRIPTS}")
     for mod in ordered:
         if output == mod.root or mod.root in output.parents or output in mod.root.parents:
             raise ValueError("output must be outside every mod folder")
+    mission_scripts = []
+    for mod in ordered:
+        path = mod.root / "scripts" / "mission.cfg"
+        if path.is_symlink():
+            raise ValueError(f"symlink in mod script: {path}")
+        if path.is_file():
+            mission_scripts.append((mod.id, path))
     selected: dict[str, tuple[Path, Path]] = {}
     owner: dict[str, str] = {}
     conflicts = []
@@ -185,6 +197,11 @@ def stage_mods(game_root: Path, mods: list[Mod], output: Path) -> tuple[int, int
         "EDF2027_MOD_STAGE_V1\n" +
         "".join(f"{mod.id}\t{one_line(mod.name)}\t{one_line(mod.version)}\n" for mod in ordered),
         encoding="utf-8")
+    if mission_scripts:
+        scripts_folder = output / STAGED_SCRIPTS
+        scripts_folder.mkdir()
+        for mod_id, path in mission_scripts:
+            shutil.copy2(path, scripts_folder / f"{mod_id}.cfg")
     return original_files, override_files, conflicts
 
 

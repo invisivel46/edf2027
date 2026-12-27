@@ -91,10 +91,23 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s", mission_script.c_str());
     const std::string game_root = Get("game_data_root");
     if (!game_root.empty()) {
+      const auto staged_root = std::filesystem::path(game_root);
       std::ifstream manifest(std::filesystem::path(game_root) / "edf2027.mods.txt");
       std::string line;
       if (std::getline(manifest, line) && line == "EDF2027_MOD_STAGE_V1") {
         while (std::getline(manifest, line) && staged_mods_.size() < 20) {
+          const std::string id = line.substr(0, line.find('\t'));
+          const bool safe_id = !id.empty() && id.size() <= 64 &&
+              std::all_of(id.begin(), id.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                       c == '.' || c == '_' || c == '-';
+              }) && ((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= '0' && id[0] <= '9'));
+          if (safe_id) {
+            const auto script = staged_root / "edf2027_mod_scripts" / (id + ".cfg");
+            std::error_code error;
+            if (std::filesystem::is_regular_file(script, error))
+              staged_mission_scripts_.push_back({id, script});
+          }
           std::replace(line.begin(), line.end(), '\t', ' ');
           if (!line.empty()) staged_mods_.push_back(line);
         }
@@ -1358,6 +1371,7 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     }
     ui::SectionHeading("Map Lab", metrics_);
     const std::string mission = edf::MissionLabel(console::CurrentMissionId());
+    const bool running = !hooks_.game_running || hooks_.game_running();
     ImGui::TextDisabled("Last loaded mission: %s", mission.c_str());
     ImGui::TextWrapped("Staged map assets load when the game starts. Use the desktop Map Lab to edit the city, "
                        "then launch EDF2027 through the mod loader.");
@@ -1365,6 +1379,27 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     ui::SectionHeading("Active mod packs", metrics_);
     if (staged_mods_.empty()) ImGui::TextDisabled("No staged mod manifest was found for this game data folder.");
     for (const auto& mod : staged_mods_) ImGui::BulletText("%s", mod.c_str());
+    if (!staged_mission_scripts_.empty()) {
+      map_mod_script_ = std::clamp(map_mod_script_, 0, static_cast<int>(staged_mission_scripts_.size()) - 1);
+      ImGui::TextWrapped("Run one pack's mission script again. Repeating it may spawn another wave.");
+      ImGui::SetNextItemWidth(280.0f * metrics_.scale);
+      if (ImGui::BeginCombo("Pack script##map_lab", staged_mission_scripts_[map_mod_script_].first.c_str())) {
+        for (int index = 0; index < static_cast<int>(staged_mission_scripts_.size()); ++index) {
+          if (ImGui::Selectable(staged_mission_scripts_[index].first.c_str(), index == map_mod_script_))
+            map_mod_script_ = index;
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::BeginDisabled(!running);
+      bool pack_resume = false;
+      if (ImGui::Button("Run selected pack script", ImVec2(0, 42.0f * metrics_.scale))) {
+        const std::string path = staged_mission_scripts_[map_mod_script_].second.string();
+        if (console::Service::Get().ExecFile(path, "map-menu-pack")) pack_resume = true;
+        else map_feedback_ = "Could not open the selected pack script. Check the console log.";
+      }
+      ImGui::EndDisabled();
+      if (pack_resume) return true;
+    }
     ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
     ui::SectionHeading("Scenario script", metrics_);
     ImGui::TextWrapped("Run a .cfg script in the current mission. Scripts can contain timed waves and console commands.");
@@ -1385,7 +1420,6 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
                              nullptr, filters, 1, nullptr, false);
     }
     ImGui::EndDisabled();
-    const bool running = !hooks_.game_running || hooks_.game_running();
     ImGui::BeginDisabled(!running || !map_script_path_[0]);
     bool resume = false;
     if (ImGui::Button("Run script and resume", ImVec2(0, 42.0f * metrics_.scale))) {
@@ -1579,6 +1613,8 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   int map_wave_count_ = 8;
   float map_wave_distance_ = 35.0f;
   std::vector<std::string> staged_mods_;
+  std::vector<std::pair<std::string, std::filesystem::path>> staged_mission_scripts_;
+  int map_mod_script_ = 0;
   std::string map_feedback_;
   settings::RevertCountdown revert_;
   std::function<void()> revert_action_;
