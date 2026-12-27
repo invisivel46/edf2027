@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -14,7 +15,7 @@ import tempfile
 from game_launch import launch_game
 from bvm import assemble_code, export_strings
 from xmap import export_patch
-from xres import export_texture_overrides
+from xres import export_resource_overrides
 
 SPAWN_TYPES = (
     "ant", "ant015", "redant", "queen", "spider", "spiderlord",
@@ -101,13 +102,26 @@ def validate_project(data: dict) -> dict:
         texture_names.add(name.casefold())
         if not isinstance(path, str) or not path.strip():
             raise ValueError(f"Texture {name} needs a replacement DDS file path")
-    if changes or clones or removed or textures:
+    scales = data.get("model_scales", {})
+    if not isinstance(scales, dict) or len(scales) > 100:
+        raise ValueError("Model scales must be a name-to-factor object with at most 100 entries")
+    scale_names = set()
+    for name, factor in scales.items():
+        if not isinstance(name, str) or not name.lower().endswith(".dxm") or \
+                any(char in name for char in "/\\:\0") or name in (".", "..") or len(name) > 255:
+            raise ValueError("Model scale names must be single .Dxm filenames")
+        if name.casefold() in scale_names:
+            raise ValueError("Duplicate model scale name ignoring case")
+        scale_names.add(name.casefold())
+        if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
+            raise ValueError(f"Model {name} scale must be 0.25..4")
+    if changes or clones or removed or textures or scales:
         digest = data.get("map_sha256")
         if not isinstance(digest, str) or len(digest) != 64 or any(
             char not in "0123456789abcdef" for char in digest
         ):
             raise ValueError("Map edits need the source map SHA-256")
-    if textures:
+    if textures or scales:
         digest = data.get("res_sha256")
         if not isinstance(digest, str) or len(digest) != 64 or any(
             char not in "0123456789abcdef" for char in digest
@@ -222,7 +236,8 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
     clones = project.get("map_clones", [])
     removed = set(project.get("map_removed", []))
     textures = project.get("texture_overrides", {})
-    if changes or clones or removed or textures:
+    scales = project.get("model_scales", {})
+    if changes or clones or removed or textures or scales:
         if map_source is None or not map_source.is_file():
             raise ValueError("open the original .xMap before building this mod")
         digest = hashlib.sha256(map_source.read_bytes()).hexdigest()
@@ -240,20 +255,20 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
     try:
         if working.resolve().parent != output.parent:
             raise RuntimeError("temporary mod folder escaped the output parent")
-        if changes or clones or removed:
+        if changes or clones or removed or scales:
             destination = working / "assets" / Path(*asset.parts)
             export_patch(map_source, destination,
                          {int(key): tuple(value) for key, value in changes.items()},
                          [(clone["source_index"], tuple(clone["transform"])) for clone in clones],
-                         removed)
-        if textures:
+                          removed, scales)
+        if textures or scales:
             source_res = map_source.with_suffix(".xRes")
             if not source_res.is_file():
-                raise ValueError("the companion .xRes is needed for texture overrides")
+                raise ValueError("the companion .xRes is needed for texture and model edits")
             destination = working / "assets" / Path(*asset.parts).with_suffix(".xRes")
-            export_texture_overrides(source_res, destination,
-                                     {name: Path(path) for name, path in textures.items()},
-                                     project["res_sha256"])
+            export_resource_overrides(source_res, destination,
+                                      {name: Path(path) for name, path in textures.items()},
+                                      scales, project["res_sha256"])
         for filename, edit in project.get("bvm_edits", {}).items():
             source_bvm = Path(edit["source_path"])
             destination = working / "assets" / "Mission" / project["mission"] / filename

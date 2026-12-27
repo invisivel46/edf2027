@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
+import struct
 
-from dxm import dds_header, dxb_entries
+from dxm import dds_header, dxb_entries, dxm_profile
 from sgsl import decode, encode_literals
 
 
@@ -41,8 +43,79 @@ def replace_textures(data: bytes, replacements: dict[str, bytes]) -> bytes:
     return bytes(patched)
 
 
+def scale_dxm_model(data: bytes, factor: float) -> bytes:
+    """Scale all POSITION streams in a same-layout static DXM model."""
+    if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
+        raise ValueError("model scale must be between 0.25 and 4")
+    before = dxm_profile(data)
+    if before is None:
+        raise ValueError("DXM has no readable POSITION stream")
+    if factor == 1:
+        return data
+    patched = bytearray(data)
+    positions = set()
+    object_count, object_table = struct.unpack_from("<II", data, 24)
+    for object_index in range(object_count):
+        obj = object_table + object_index * 40
+        mesh_count, mesh_ref = struct.unpack_from("<II", data, obj + 4)
+        for mesh_index in range(mesh_count):
+            mesh = obj + mesh_ref + mesh_index * 44
+            layout_count, layout_ref = struct.unpack_from("<II", data, mesh + 8)
+            vertex_count, vertex_ref, stride = struct.unpack_from("<III", data, mesh + 16)
+            for layout_index in range(layout_count):
+                item = mesh + layout_ref + layout_index * 12
+                position_offset, format_, semantic = struct.unpack_from("<III", data, item)
+                if semantic == 0 and format_ == 2:
+                    first = mesh + vertex_ref + position_offset
+                    positions.update(first + index * stride for index in range(vertex_count))
+    for position in positions:
+        point = struct.unpack_from("<3f", data, position)
+        scaled = tuple(value * factor for value in point)
+        if not all(math.isfinite(value) and abs(value) <= 100000 for value in scaled):
+            raise ValueError("scaled DXM coordinate exceeds +/-100000")
+        struct.pack_into("<3f", patched, position, *scaled)
+    result = bytes(patched)
+    after = dxm_profile(result)
+    if after is None or any(abs(old * factor - new) > max(0.01, abs(old * factor) * 1e-5)
+                            for old, new in zip(before.bounds, after.bounds)):
+        raise ValueError("scaled DXM bounds failed validation")
+    return result
+
+
+def replace_models(data: bytes, scales: dict[str, float]) -> bytes:
+    directory = dxb_entries(data)
+    models = {entry.name.casefold(): entry for entry in directory if entry.kind.casefold() == "model"}
+    if len(models) != sum(entry.kind.casefold() == "model" for entry in directory):
+        raise ValueError("duplicate model names in DXB archive")
+    patched = bytearray(data)
+    seen = set()
+    for name, factor in scales.items():
+        key = name.casefold()
+        if key in seen:
+            raise ValueError(f"duplicate model scale: {name}")
+        seen.add(key)
+        entry = models.get(key)
+        if entry is None:
+            raise ValueError(f"model {name!r} is not in this archive")
+        original = data[entry.offset:entry.offset + entry.size]
+        patched[entry.offset:entry.offset + entry.size] = scale_dxm_model(original, factor)
+    return bytes(patched)
+
+
+def replace_resources(data: bytes, textures: dict[str, bytes],
+                      model_scales: dict[str, float]) -> bytes:
+    patched = replace_textures(data, textures) if textures else data
+    return replace_models(patched, model_scales) if model_scales else patched
+
+
 def export_texture_overrides(source: Path, output: Path, replacements: dict[str, Path],
                              expected_sha256: str | None = None) -> None:
+    export_resource_overrides(source, output, replacements, {}, expected_sha256)
+
+
+def export_resource_overrides(source: Path, output: Path, replacements: dict[str, Path],
+                              model_scales: dict[str, float],
+                              expected_sha256: str | None = None) -> None:
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output:
         raise ValueError("cannot overwrite the original .xRes")
@@ -50,7 +123,7 @@ def export_texture_overrides(source: Path, output: Path, replacements: dict[str,
     if expected_sha256 and hashlib.sha256(compressed).hexdigest() != expected_sha256:
         raise ValueError("the source .xRes changed since this project was saved")
     assets = {name: Path(path).read_bytes() for name, path in replacements.items()}
-    patched = replace_textures(decode(compressed), assets)
+    patched = replace_resources(decode(compressed), assets, model_scales)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.stem + ".tmp" + output.suffix)
     try:

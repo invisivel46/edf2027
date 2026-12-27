@@ -180,13 +180,18 @@ def clone_instances(data: bytes, clones: list[tuple[int, tuple[float, ...]]]) ->
 
 def export_patch(source: Path, output: Path, changes: dict[int, tuple[float, ...]],
                  clones: list[tuple[int, tuple[float, ...]]] | None = None,
-                 removed: set[int] | None = None) -> None:
+                 removed: set[int] | None = None,
+                 model_scales: dict[str, float] | None = None) -> None:
     if source.resolve() == output.resolve():
         raise ValueError("cannot overwrite original XMAP")
     decoded = decode(source.read_bytes())
     entries(decoded)
     updated = patch_instances(decoded, changes)
     updated = edit_instances(updated, clones or [], removed)
+    if model_scales:
+        from xmap_collision import scale_model_collision
+        for name, factor in model_scales.items():
+            updated = scale_model_collision(updated, name, factor)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(encode_literals(updated))
 

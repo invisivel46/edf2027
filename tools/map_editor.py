@@ -31,7 +31,7 @@ from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalo
 from dds_preview import preview_ppm
 from dds_paint import BrushStroke, paint_dds
 from sgsl import decode
-from xres import extract_texture, texture_member
+from xres import export_resource_overrides, extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 from xmap_collision import (CollisionBounds, collision_footprint,
                             map_collision_bounds, map_collision_groups, model_collision_mesh)
@@ -48,7 +48,7 @@ class MapEditor(tk.Tk):
         self.configure(bg="#101923")
         self.project: dict = {"format": "edf2027-map-v1", "name": "New scenario",
                               "mission": "M202", "spawns": [], "script": "",
-                              "map_clones": [], "map_removed": [], "bvm_edits": {}}
+                              "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
         self.path: Path | None = None
         self.game_root: Path | None = None
         self.map_source: Path | None = None
@@ -241,6 +241,8 @@ class MapEditor(tk.Tk):
                         command=self.draw).pack(side="left")
         ttk.Button(collision_preview, text="3D collision mesh",
                    command=self.open_collision_mesh).pack(side="left", padx=(8, 0))
+        ttk.Button(side, text="Scale selected model…",
+                   command=self.scale_selected_model).pack(anchor="w", pady=(3, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -297,6 +299,7 @@ class MapEditor(tk.Tk):
                          "map_changes": self.project.get("map_changes", {}),
                          "map_clones": self.project.get("map_clones", []),
                          "map_removed": self.project.get("map_removed", []),
+                         "model_scales": self.project.get("model_scales", {}),
                          "texture_overrides": self.project.get("texture_overrides", {}),
                          "bvm_edits": self.project.get("bvm_edits", {})})
 
@@ -308,6 +311,7 @@ class MapEditor(tk.Tk):
         self.project["map_changes"] = snapshot["map_changes"]
         self.project["map_clones"] = snapshot["map_clones"]
         self.project["map_removed"] = snapshot["map_removed"]
+        self.project["model_scales"] = snapshot["model_scales"]
         self.project["texture_overrides"] = snapshot["texture_overrides"]
         self.project["bvm_edits"] = snapshot["bvm_edits"]
         self.selected = self.map_selected = None
@@ -462,9 +466,12 @@ class MapEditor(tk.Tk):
                   self.project["map_clones"][index - len(self.map_instances)]["source_index"])
         groups = self.map_collision_bounds.get(self.map_models[source].casefold(), ())
         transform = self._map_transform(index)
+        factor = self._model_scale(self.map_models[source])
         for group_index, group in enumerate(groups):
             color = "#3de0cd" if group_index == 0 else "#bd91ff"
             for bounds in group:
+                bounds = CollisionBounds(tuple(value * factor for value in bounds.center),
+                                         tuple(value * factor for value in bounds.half))
                 polygon = [coordinate for x, z in collision_footprint(bounds, transform)
                            for coordinate in self._point(x, z)]
                 self.canvas.create_polygon(*polygon, fill="", outline=color, width=2,
@@ -476,7 +483,16 @@ class MapEditor(tk.Tk):
         else:
             source = self.project["map_clones"][index - len(self.map_instances)]["source_index"]
             model = self.map_models[source]
-        return self.map_profiles.get(model.casefold())
+        profile = self.map_profiles.get(model.casefold())
+        factor = self._model_scale(model)
+        if profile is None or factor == 1:
+            return profile
+        return ModelProfile(tuple(value * factor for value in profile.bounds),
+                            tuple((x * factor, z * factor) for x, z in profile.outline))
+
+    def _model_scale(self, model: str) -> float:
+        return next((factor for name, factor in self.project.get("model_scales", {}).items()
+                     if name.casefold() == model.casefold()), 1)
 
     def _draw_footprints(self, width: int, height: int) -> None:
         removed = set(self.project.get("map_removed", []))
@@ -920,8 +936,48 @@ class MapEditor(tk.Tk):
             messagebox.showinfo("Collision mesh", "This model has no readable SSC geometry.", parent=self)
             return None
         data = self.map_data
-        return CollisionMeshView(self, model, self._map_transform(index), groups,
-                                 lambda group: model_collision_mesh(data, model, group))
+        factor = self._model_scale(model)
+        scaled_groups = tuple(tuple(CollisionBounds(tuple(value * factor for value in box.center),
+                                                     tuple(value * factor for value in box.half))
+                                    for box in group) for group in groups)
+        return CollisionMeshView(self, model, self._map_transform(index), scaled_groups,
+                                 lambda group: model_collision_mesh(data, model, group), factor)
+
+    def scale_selected_model(self) -> None:
+        if self.map_selected is None or not self.map_instances or not self.map_source:
+            messagebox.showinfo("Scale model", "Open a map and select an object first.", parent=self)
+            return
+        index = self.map_selected
+        source = (index if index < len(self.map_instances) else
+                  self.project["map_clones"][index - len(self.map_instances)]["source_index"])
+        model = self.map_models[source]
+        if not self.map_collision_bounds.get(model.casefold()) or \
+                model.casefold() not in self.map_profiles or not self.resource_digest:
+            messagebox.showinfo("Scale model", "Wait for both SSC collision and .xRes model data.", parent=self)
+            return
+        if self.project.get("res_sha256") and self.project["res_sha256"] != self.resource_digest and (
+                self.project.get("texture_overrides") or self.project.get("model_scales")):
+            messagebox.showerror("Scale model", "This project's .xRes source changed.", parent=self)
+            return
+        count = sum(name.casefold() == model.casefold() for name in self.map_models)
+        factor = simpledialog.askfloat("Scale model", f"Scale every {model} instance in this map "
+                                       f"({count} originals, plus clones).\n"
+                                       "1 restores the original. Enter 0.25 to 4:",
+                                       initialvalue=self._model_scale(model),
+                                       minvalue=0.25, maxvalue=4, parent=self)
+        if factor is None:
+            return
+        before = self._layout_snapshot()
+        scales = self.project.setdefault("model_scales", {})
+        key = next((name for name in scales if name.casefold() == model.casefold()), model)
+        if factor == 1:
+            scales.pop(key, None)
+        else:
+            scales[key] = factor
+        self.project["res_sha256"] = self.resource_digest
+        self._record_layout(before)
+        self.status_var.set(f"{model} scale set to {factor:g}× for every instance. Build mod to apply it.")
+        self.draw()
 
     def apply(self) -> None:
         if self.mode_var.get() == "Map objects":
@@ -989,7 +1045,7 @@ class MapEditor(tk.Tk):
     def new(self) -> None:
         self.project = {"format": "edf2027-map-v1", "name": "New scenario",
                         "mission": "M202", "spawns": [], "script": "",
-                        "map_clones": [], "map_removed": [], "bvm_edits": {}}
+                        "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
         self.path = self.selected = None
         self.history.clear()
         self.drag_before = None
@@ -1620,7 +1676,7 @@ class MapEditor(tk.Tk):
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         expected = self.project.get("map_sha256")
         has_map_edits = any(self.project.get(name) for name in
-                            ("map_changes", "map_clones", "map_removed", "texture_overrides"))
+                            ("map_changes", "map_clones", "map_removed", "texture_overrides", "model_scales"))
         if expected and expected != digest and has_map_edits:
             raise ValueError("This project was made for a different source .xMap file")
         if any(int(index) >= len(found) for index in self.project.get("map_changes", {})):
@@ -1689,8 +1745,9 @@ class MapEditor(tk.Tk):
                 self.map_textures = catalog.textures
                 self.resource_digest = catalog.source_sha256
                 found = len({model.casefold() for model in self.map_models} & catalog.models.keys())
-                if self.project.get("texture_overrides") and self.project.get("res_sha256") != catalog.source_sha256:
-                    self.status_var.set("The companion .xRes differs from this project's texture source.")
+                if (self.project.get("texture_overrides") or self.project.get("model_scales")) and \
+                        self.project.get("res_sha256") != catalog.source_sha256:
+                    self.status_var.set("The companion .xRes differs from this project's resource source.")
                 else:
                     self.status_var.set(f"Loaded {found} map model outlines and {len(catalog.textures)} textures.")
                 self.draw()
@@ -2276,8 +2333,9 @@ class MapEditor(tk.Tk):
         clones = [(clone["source_index"], tuple(clone["transform"]))
                   for clone in self.project.get("map_clones", [])]
         removed = set(self.project.get("map_removed", []))
-        if not changes and not clones and not removed:
-            messagebox.showinfo("No map edits", "Move, duplicate, or remove a map object first.")
+        scales = self.project.get("model_scales", {})
+        if not changes and not clones and not removed and not scales:
+            messagebox.showinfo("No map edits", "Move, duplicate, remove, or scale a map object first.")
             return
         chosen = filedialog.asksaveasfilename(title="Export to mod/assets/MapXX/MapXX.xMap",
                                                initialfile=self.map_source.name,
@@ -2287,10 +2345,39 @@ class MapEditor(tk.Tk):
             return
         try:
             validate_project(self.project)
-            export_patch(self.map_source, Path(chosen), changes, clones, removed)
+            if hashlib.sha256(self.map_source.read_bytes()).hexdigest() != self.project["map_sha256"]:
+                raise ValueError("the source .xMap changed since this project was saved")
+            if scales:
+                destination = Path(chosen).resolve()
+                companion = destination.with_suffix(".xRes")
+                source_res = self.map_source.with_suffix(".xRes")
+                if not source_res.is_file():
+                    raise ValueError("the companion .xRes is needed for model scaling")
+                if destination == self.map_source.resolve() or companion == source_res.resolve():
+                    raise ValueError("cannot overwrite the original .xMap or .xRes")
+                if companion.exists():
+                    raise ValueError(f"Choose a destination without an existing {companion.name}")
+                with tempfile.TemporaryDirectory(prefix=".map-lab-export-", dir=destination.parent) as temp:
+                    staged_map = Path(temp) / destination.name
+                    staged_res = Path(temp) / companion.name
+                    export_patch(self.map_source, staged_map, changes, clones, removed, scales)
+                    export_resource_overrides(source_res, staged_res,
+                                              {name: Path(path) for name, path in
+                                               self.project.get("texture_overrides", {}).items()},
+                                              scales, self.project["res_sha256"])
+                    staged_res.replace(companion)
+                    try:
+                        staged_map.replace(destination)
+                    except OSError:
+                        companion.unlink(missing_ok=True)
+                        raise
+            else:
+                export_patch(self.map_source, Path(chosen), changes, clones, removed)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot export map", str(error)); return
-        self.status_var.set(f"Exported {len(changes)} moves, {len(clones)} new and {len(removed)} removed objects to {chosen}")
+        self.status_var.set(f"Exported {len(changes)} moves, {len(clones)} new, {len(removed)} removed objects"
+                            f" and {len(scales)} model scales to {chosen}"
+                            + (" with companion .xRes" if scales else ""))
 
     def build_mod(self) -> None:
         if self._build_busy:

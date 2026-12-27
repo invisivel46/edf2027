@@ -161,6 +161,81 @@ def model_collision_mesh(data: bytes, name: str, group_index: int = 0,
     return ssc_triangles(data[entry.offset:entry.offset + entry.size], group_index, max_triangles)
 
 
+def scale_ssc_resource(resource: bytes, factor: float) -> bytes:
+    """Uniformly scale SSC vertices and broad-phase nodes without changing layout."""
+    if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
+        raise ValueError("model scale must be between 0.25 and 4")
+    headers = tuple(_ssc_headers(resource))
+    if not headers or tuple(map(len, ssc_bounds(resource))) != tuple(
+            count for _, count, _ in headers):
+        raise ValueError("model has no complete SSC collision bounds")
+    if factor == 1:
+        return resource
+    nodes: set[int] = set()
+    vertices: set[int] = set()
+    planes: set[int] = set()
+    for group, (offset, count, table) in enumerate(headers):
+        ssc_triangles(resource, group, max_triangles=1)
+        for part in range(count):
+            record = offset + table + part * 12
+            tree_ref = struct.unpack_from("<I", resource, record + 4)[0]
+            stack = [record + tree_ref]
+            while stack:
+                node = stack.pop()
+                if node in nodes:
+                    continue
+                nodes.add(node)
+                primitive_count, primitive_ref, left_ref, right_ref = struct.unpack_from(
+                    "<4I", resource, node + 36)
+                if primitive_count:
+                    primitive_table = node + primitive_ref
+                    for index in range(primitive_count):
+                        primitive = primitive_table + index * 20
+                        refs = struct.unpack_from("<4i", resource, primitive)
+                        vertices.update(primitive + ref for ref in refs[:3])
+                        planes.add(primitive + refs[3])
+                else:
+                    stack.extend((node + left_ref, node + right_ref))
+    if nodes & vertices or nodes & planes:
+        raise ValueError("SSC nodes overlap triangle data")
+    planes -= vertices  # Some retail records use a vertex as their fourth reference.
+    patched = bytearray(resource)
+
+    def scale_word(position: int) -> None:
+        old = struct.unpack_from("<f", resource, position)[0]
+        value = old * factor
+        if not math.isfinite(value) or abs(value) > 100000:
+            raise ValueError("scaled SSC coordinate exceeds +/-100000")
+        struct.pack_into("<f", patched, position, value)
+
+    for node in nodes:
+        for position in (*range(node, node + 12, 4), *range(node + 16, node + 28, 4), node + 32):
+            scale_word(position)
+    for vertex in vertices:
+        for position in range(vertex, vertex + 12, 4):
+            scale_word(position)
+    for plane in planes:
+        scale_word(plane + 12)
+    result = bytes(patched)
+    if tuple(map(len, ssc_bounds(result))) != tuple(count for _, count, _ in headers):
+        raise ValueError("scaled SSC bounds failed validation")
+    for group in range(len(headers)):
+        ssc_triangles(result, group, max_triangles=1)
+    return result
+
+
+def scale_model_collision(data: bytes, name: str, factor: float) -> bytes:
+    """Scale one embedded XMAP model's SSC collision resources in place."""
+    matches = [entry for entry in entries(data) if entry.name.casefold() == name.casefold()]
+    if len(matches) != 1 or not name.casefold().endswith(".dxm"):
+        raise ValueError(f"XMAP model {name!r} is missing or ambiguous")
+    entry = matches[0]
+    resource = scale_ssc_resource(data[entry.offset:entry.offset + entry.size], factor)
+    patched = bytearray(data)
+    patched[entry.offset:entry.offset + entry.size] = resource
+    return bytes(patched)
+
+
 def collision_footprint(bounds: CollisionBounds, transform: tuple[float, ...]) -> tuple[tuple[float, float], ...]:
     """Project a local envelope through an XMAP instance's yaw."""
     x, _, z, _, yaw, _ = transform

@@ -140,6 +140,17 @@ The parser traversed 685,314 triangles in the seven retail maps with matching
 triangle counts and no invalid vertex pointers. Some stored plane records did
 not match their three linked vertices, so the preview uses vertex positions
 and leaves plane interpretation for future editing work.
+**Scale selected model…** applies a uniform 0.25–4× scale to every instance of
+the selected `.Dxm` model in the current map, including clones. Map Lab previews
+the new visual footprint and SSC bounds; project Undo and Redo restore the scale.
+**Build mod** writes paired `.xMap` collision and `.xRes` model assets. **Export
+map** also writes a matching `.xRes` beside the chosen `.xMap` when a model scale
+is queued. It requires an unused companion filename and keeps both extracted
+source files intact. The scale changes all POSITION vertices and SSC collision
+vertices and tree bounds; it does not edit individual triangles or model parts.
+At 1.5×, all 606 readable SSC model resources across the seven extracted maps
+passed the scale writer's same-size checks. All 148 Map01 collision models had
+matching `.xRes` models and scaled POSITION streams.
 Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,
@@ -196,7 +207,9 @@ Choose **Export map** and save into `mod/assets/Map01/Map01.xMap` (adjust the
 folder and filename for the map you opened). The exporter changes selected
 transform fields and, when additions or removals are present, appends a new instance table
 with recalculated model-name references. It writes a new SGSL wrapped file.
-It cannot overwrite the source. `python tools/xmap.py path/to/Map01.xMap` lists
+It cannot overwrite the source. A queued model scale exports the matching
+`.xRes` beside the `.xMap` so visible geometry and collision stay paired.
+`python tools/xmap.py path/to/Map01.xMap` lists
 embedded models and the number of objects for format inspection.
 
 **Build mod** packages the current project into a new mod folder. It exports
@@ -233,7 +246,8 @@ mod's `assets/MapXX/` folder alongside any edited `.xMap` and mission script.
 The original `.xRes` remains intact. Building an archive can take a while and
 the literal SGSL output is larger than the retail compressed file.
 
-Map Lab does not yet edit mesh geometry, collision meshes, or arbitrary object types.
+Map Lab can uniformly scale existing model and collision geometry. It does not
+yet move individual vertices, create new meshes, or add arbitrary object types.
 
 ### Edit retail mission strings and bytecode
 
@@ -297,7 +311,7 @@ X 340, Z -150 on Map01. The staged file decoded from 11,471 to 11,472
 instances. In rebuilt Mission 1, `groundprobe 340 -150 0` hit Y 1.00 on the
 unmodified map and Y 23.50 with the clone. This verifies a collision surface
 at that sampled point moves with this model clone. Other models and positions
-still need individual checks; the editor does not rewrite collision meshes.
+still need individual checks.
 Local logs are
 `out/native-bridge-run/binding-validation-20261227-082959-81354259/game.log`
 and `out/native-bridge-run/binding-validation-20261227-083203-4f715c43/game.log`.
@@ -307,6 +321,13 @@ with 11,471 objects and imported those 49 samples from
 `out/native-bridge-run/binding-validation-20261227-085314-dceedfbf/game.log`.
 For a Map01 `bd_s_1020a.Dxm` object, the desktop mesh view rendered 2,772
 triangles in its first SSC payload and 811 in its second.
+A 1.5× model-scale prototype enlarged 5,060 `.xRes` POSITION vertices and
+scaled the matching SSC collision tree. In rebuilt Mission 1, the same clone's
+`groundprobe 340 -150 0` hit Y 35.25 instead of Y 23.50. The game reached
+rendered gameplay with both archives patched. The production **Build mod**
+output matched those two runtime-tested prototype archives byte for byte.
+The scale run is logged at
+`out/native-bridge-run/binding-validation-20261227-093250-84af92dc/game.log`.
 
 ### Instance table boundary
 

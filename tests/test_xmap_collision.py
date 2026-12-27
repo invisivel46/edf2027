@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from xmap_collision import (CollisionBounds, collision_footprint, map_collision_bounds,
                             map_collision_groups, ssc_bounds, ssc_entry_counts,
-                            ssc_triangles, transform_collision_vertex)
+                            scale_ssc_resource, ssc_triangles, transform_collision_vertex)
 
 
 def _ssc(count: int) -> bytes:
@@ -80,3 +80,19 @@ def test_triangle_tree_and_world_transform():
     struct.pack_into("<i", invalid, 104, 1000)
     with pytest.raises(ValueError, match="outside"):
         ssc_triangles(bytes(invalid))
+
+
+def test_uniform_scale_changes_vertices_bounds_and_preserves_vertex_alias():
+    original = _triangle_ssc()
+    scaled = scale_ssc_resource(original, 1.5)
+    assert len(scaled) == len(original)
+    assert ssc_triangles(scaled).triangles[0].vertices == (
+        (0, 0, 0), (1.5, 0, 0), (0, 0, 1.5))
+    assert ssc_bounds(scaled)[0][0].half == pytest.approx((0.75, 0, 0.75))
+    assert scale_ssc_resource(original, 1) == original
+    aliased = bytearray(original)
+    struct.pack_into("<i", aliased, 116, 20)  # fourth ref aliases the first vertex
+    assert ssc_triangles(scale_ssc_resource(bytes(aliased), 1.5)).total == 1
+    assert struct.unpack_from("<f", scale_ssc_resource(bytes(aliased), 1.5), 136)[0] == 1
+    with pytest.raises(ValueError, match="scale"):
+        scale_ssc_resource(original, 0)
