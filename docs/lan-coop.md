@@ -15,7 +15,10 @@ loader** (or run `python tools/mod_loader_ui.py`), choose the extracted game
 folder and the rebuilt `edf2027.exe`, then click **Host LAN co-op**. Select mods
 first if both players should use a custom map. The loader generates a fresh
 session token, starts the video and audio hosts, launches the game, and copies the guest
-join command to the clipboard. With no mods selected it uses the extracted game
+join command to the clipboard. The host invite window lists likely local IPv4
+addresses; choose or type the address the second PC can reach, then choose
+**Copy invite** again. Clicking **Host LAN co-op** while the session is running
+reopens that invite window. With no mods selected it uses the extracted game
 folder directly. Both streams stop when the game exits. Keep the loader
 process open while playing.
 
@@ -47,8 +50,7 @@ Pillow and pywin32 for window capture (`python -m pip install pillow pywin32`).
 Use a fresh random 16 digit hex token
 per session, for example `python -c "import secrets; print(secrets.token_hex(8))"`.
 The port and token are launch-only options and are omitted from saved settings.
-The loader shows a likely LAN IP address; check it if the host has multiple
-network adapters.
+Check the host address in the invite if this PC has multiple network adapters.
 
 ## Client
 

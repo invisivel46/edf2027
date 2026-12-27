@@ -19,22 +19,33 @@ from lan_video import open_video_listener, serve_video
 TOKEN = re.compile(r"[0-9a-fA-F]{16}\Z")
 
 
-def lan_address() -> str:
-    """Best local IPv4 guess for the join instructions; the host can edit it."""
+def lan_addresses() -> tuple[str, ...]:
+    """Likely LAN IPv4 addresses, ordered with the default route first."""
+    candidates = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.connect(("192.0.2.1", 9))
-            address = probe.getsockname()[0]
-            if ipaddress.ip_address(address).is_private:
-                return address
+            candidates.append(probe.getsockname()[0])
     except OSError:
         pass
     try:
-        candidates = socket.gethostbyname_ex(socket.gethostname())[2]
-        return next((address for address in candidates if ipaddress.ip_address(address).is_private),
-                    candidates[0] if candidates else "127.0.0.1")
+        candidates.extend(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
-        return "127.0.0.1"
+        pass
+    found = []
+    for address in candidates:
+        try:
+            ip = ipaddress.IPv4Address(address)
+        except ipaddress.AddressValueError:
+            continue
+        if ip.is_private and not ip.is_loopback and not ip.is_link_local and address not in found:
+            found.append(address)
+    return tuple(found) if found else ("127.0.0.1",)
+
+
+def lan_address() -> str:
+    """Best local IPv4 guess for callers that need one address."""
+    return lan_addresses()[0]
 
 
 def join_command(address: str, token: str, pad_port: int = 34817,

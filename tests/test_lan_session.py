@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from lan_session import LanJoinDetails, join_command, launch_lan_host, parse_join_command
+from lan_session import LanJoinDetails, join_command, lan_addresses, launch_lan_host, parse_join_command
 
 
 def test_join_command_contains_ports_and_session_token():
@@ -18,6 +18,14 @@ def test_join_command_contains_ports_and_session_token():
     assert "--audio-port 42003" in command
     with pytest.raises(ValueError):
         join_command("not-an-ip", "0123456789abcdef")
+
+
+def test_lan_addresses_puts_default_route_first_and_skips_loopback():
+    with patch("lan_session.socket.socket") as socket_factory, \
+         patch("lan_session.socket.gethostbyname_ex", return_value=("pc", [], [
+             "127.0.0.1", "10.0.0.4", "192.168.1.20", "169.254.2.3"])):
+        socket_factory.return_value.__enter__.return_value.getsockname.return_value = ("192.168.1.20", 1234)
+        assert lan_addresses() == ("192.168.1.20", "10.0.0.4")
 
 
 def test_host_invite_round_trips_into_guest_connection_details():

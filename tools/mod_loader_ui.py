@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from game_launch import launch_game
 from mod_archive import export_mod_archive, install_mod_archive
-from lan_session import (LanHostSession, join_command, lan_address, launch_lan_host,
+from lan_session import (LanHostSession, join_command, lan_addresses, launch_lan_host,
                          parse_join_command)
 from mod_loader_prefs import LoaderPreferences, load_preferences, preference_path, save_preferences
 from mod_manager import Mod, combine_scripts, discover_mods, preview_assets, resolve_selected_mods, stage_mods
@@ -329,6 +329,54 @@ class ModLoader(tk.Toplevel):
             anchor="w", pady=(12, 0))
         return window
 
+    def show_lan_invite(self, session: LanHostSession) -> tk.Toplevel:
+        window = tk.Toplevel(self)
+        window.title("EDF2027 LAN host invite")
+        window.geometry("850x245")
+        frame = ttk.Frame(window, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Give this invitation to player 2. Choose the IP address they can reach.").pack(anchor="w")
+        addresses = lan_addresses()
+        address = tk.StringVar(value=addresses[0])
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=(10, 8))
+        ttk.Label(row, text="Host IPv4").pack(side="left")
+        ttk.Combobox(row, textvariable=address, values=addresses, width=22).pack(side="left", padx=(8, 0))
+        if addresses == ("127.0.0.1",):
+            ttk.Label(row, text="Enter this PC's LAN IP; 127.0.0.1 only works on this PC.").pack(
+                side="left", padx=(10, 0))
+        invite = tk.StringVar()
+        problem = tk.StringVar()
+        ttk.Label(frame, text="Guest join command").pack(anchor="w")
+        ttk.Entry(frame, textvariable=invite, state="readonly").pack(fill="x", pady=(4, 8))
+        ttk.Label(frame, textvariable=problem).pack(anchor="w")
+
+        def update(*_unused) -> None:
+            try:
+                invite.set(join_command(address.get().strip(), session.token, session.pad_port,
+                                        session.video_port, session.audio_port))
+                problem.set("")
+            except ValueError:
+                invite.set("")
+                problem.set("Enter a valid IPv4 address for the host.")
+
+        def copy() -> None:
+            if not invite.get():
+                messagebox.showerror("Invalid host address", problem.get(), parent=window)
+                return
+            window.clipboard_clear()
+            window.clipboard_append(invite.get())
+            self.status_var.set("LAN join command copied to clipboard for " + address.get().strip() + ".")
+
+        address.trace_add("write", update)
+        update()
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="Copy invite", command=copy).pack(side="left")
+        ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
+        copy()
+        return window
+
     def move(self, direction: int) -> None:
         selected = self.tree.selection()
         if not selected:
@@ -345,7 +393,7 @@ class ModLoader(tk.Toplevel):
         if self.busy:
             return
         if lan and self.lan_session and self.lan_session.process.poll() is None:
-            messagebox.showinfo("LAN host already running", "A LAN co-op session is already running.", parent=self)
+            self.show_lan_invite(self.lan_session)
             return
         game, output = Path(self.game_var.get()), Path(self.output_var.get())
         selected_ids = [mod.id for mod in self.mods if mod.id in self.enabled]
@@ -409,11 +457,7 @@ class ModLoader(tk.Toplevel):
             self.status_var.set(message)
             if session:
                 self.lan_session = session
-                command = join_command(lan_address(), session.token, session.pad_port,
-                                       session.video_port, session.audio_port)
-                self.clipboard_clear()
-                self.clipboard_append(command)
-                self.status_var.set(message + " LAN join command copied to clipboard.")
+                self.show_lan_invite(session)
                 def watch() -> None:
                     session.process.wait()
                     session.stop_streams()
@@ -423,10 +467,6 @@ class ModLoader(tk.Toplevel):
                         pass
 
                 threading.Thread(target=watch, daemon=False).start()
-                messagebox.showinfo("LAN co-op host ready",
-                                    "On the second PC, connect a controller and run:\n\n" + command +
-                                    "\n\nCheck the host IP if this PC has multiple networks. "
-                                    "Keep the host game running during play.", parent=self)
 
 
 if __name__ == "__main__":
