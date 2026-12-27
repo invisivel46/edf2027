@@ -105,3 +105,43 @@ def install_mod_archive(archive: Path, mods_folder: Path) -> Mod:
             return read_mod(destination)
     except (zipfile.BadZipFile, UnicodeError, RuntimeError) as error:
         raise ValueError(f"invalid mod ZIP: {error}") from error
+
+
+def export_mod_archive(mod: Mod, archive: Path) -> Path:
+    """Write an importable wrapped mod ZIP, publishing it only after completion."""
+    source = read_mod(mod.root)
+    if source.id != mod.id:
+        raise ValueError("mod ID changed since the loader scanned it")
+    archive = Path(archive)
+    root = source.root
+    if archive.resolve().is_relative_to(root):
+        raise ValueError("save the ZIP outside the mod's own folder")
+    files = []
+    seen = set()
+    total = 0
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"symlink in mod pack: {path}")
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        _entry_parts(zipfile.ZipInfo(f"{source.id}/{relative}"))
+        key = relative.casefold()
+        if key in seen:
+            raise ValueError(f"duplicate mod path ignoring case: {relative}")
+        seen.add(key)
+        total += path.stat().st_size
+        if len(seen) > MAX_FILES or total > MAX_UNPACKED_BYTES:
+            raise ValueError("mod exceeds the ZIP entry or 2 GiB unpacked size limit")
+        files.append((path, f"{source.id}/{relative}"))
+    if not files or "mod.json" not in seen:
+        raise ValueError("mod pack has no mod.json")
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".edf2027-export-", dir=archive.parent) as temporary:
+        pending = Path(temporary) / "pack.zip"
+        with zipfile.ZipFile(pending, "w", compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=6, allowZip64=True) as bundle:
+            for path, name in files:
+                bundle.write(path, name)
+        os.replace(pending, archive)
+    return archive

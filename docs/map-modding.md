@@ -296,6 +296,9 @@ folder. The loader checks the archive paths and manifest, installs the pack
 under its manifest ID, then scans and enables it when its required packs are
 present. If a dependency is missing, the pack stays installed but disabled
 until that dependency is added. An import never replaces an installed pack.
+Select a pack and use **Export .zip** to create a shareable archive. Export checks
+for unsafe or linked files and writes the finished ZIP atomically. Another
+loader can import that ZIP without a copy of the extracted game files.
 Required packs are included automatically and shown as **Auto** in the list.
 The loader remembers the game, mods folder, executable, enabled packs, and
 load order in `%LOCALAPPDATA%\EDF2027\mod-loader.json`. It creates a fresh

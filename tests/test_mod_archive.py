@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from mod_archive import install_mod_archive
+from mod_archive import export_mod_archive, install_mod_archive
 
 
 MANIFEST = json.dumps({"format": "edf2027-mod-v1", "id": "city-waves",
@@ -80,3 +80,26 @@ def test_invalid_pack_cleans_temporary_extraction(tmp_path):
     with pytest.raises(ValueError, match="requires must be a list"):
         install_mod_archive(archive, mods)
     assert list(mods.iterdir()) == []
+
+
+def test_export_roundtrip_and_no_partial_replacement(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "mod.json").write_text(MANIFEST, encoding="utf-8")
+    (source / "scripts").mkdir()
+    (source / "scripts" / "mission.cfg").write_text("spawn ant 2 10\n", encoding="utf-8")
+    from mod_manager import read_mod
+    mod = read_mod(source)
+    archive = tmp_path / "shared.zip"
+    assert export_mod_archive(mod, archive) == archive
+    imported = install_mod_archive(archive, tmp_path / "mods")
+    assert (imported.root / "scripts" / "mission.cfg").read_text() == "spawn ant 2 10\n"
+    before = archive.read_bytes()
+    with pytest.raises(ValueError, match="outside"):
+        export_mod_archive(mod, source / "own.zip")
+    assert archive.read_bytes() == before
+    (source / "scripts" / "mission.cfg").unlink()
+    (source / "scripts" / "mission.cfg").symlink_to(tmp_path / "missing.cfg")
+    with pytest.raises(ValueError, match="symlink"):
+        export_mod_archive(mod, archive)
+    assert archive.read_bytes() == before

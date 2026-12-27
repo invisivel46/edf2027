@@ -52,6 +52,21 @@ def test_zip_import_scans_and_enables_when_dependencies_available(tmp_path):
                 assert ("city-waves" in loader.enabled) is enabled
                 assert (mods / "city-waves" / "scripts" / "mission.cfg").is_file()
                 assert loader.tree.selection() == ("city-waves",)
+                if index == 0:
+                    exported = tmp_path / "shared.zip"
+                    export_button = next(widget for widget in _widgets(loader)
+                                         if isinstance(widget, ttk.Button) and
+                                         widget.cget("text") == "Export .zip")
+                    with patch("mod_loader_ui.filedialog.asksaveasfilename", return_value=str(exported)):
+                        export_button.invoke()
+                    deadline = time.monotonic() + 5
+                    while loader.busy and time.monotonic() < deadline:
+                        root.update()
+                        time.sleep(0.01)
+                    assert not loader.busy
+                    with zipfile.ZipFile(exported) as bundle:
+                        assert "city-waves/mod.json" in bundle.namelist()
+                        assert "city-waves/scripts/mission.cfg" in bundle.namelist()
             finally:
                 loader.destroy()
                 del loader

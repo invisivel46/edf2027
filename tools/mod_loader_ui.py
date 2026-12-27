@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from game_launch import launch_game
-from mod_archive import install_mod_archive
+from mod_archive import export_mod_archive, install_mod_archive
 from lan_session import (LanHostSession, join_command, lan_address, launch_lan_host,
                          parse_join_command)
 from mod_loader_prefs import LoaderPreferences, load_preferences, preference_path, save_preferences
@@ -72,6 +72,7 @@ class ModLoader(tk.Toplevel):
         catalog_actions.grid(row=4, column=0, sticky="w", pady=(12, 6))
         ttk.Button(catalog_actions, text="Scan mods", command=self.scan).pack(side="left")
         ttk.Button(catalog_actions, text="Import .zip", command=self.import_zip).pack(side="left", padx=(7, 0))
+        ttk.Button(catalog_actions, text="Export .zip", command=self.export_zip).pack(side="left", padx=(7, 0))
         ttk.Label(frame, text="Double click a mod to enable it. Later mods win asset conflicts.").grid(
             row=4, column=1, sticky="w")
         self.tree = ttk.Treeview(frame, columns=("on", "id", "name", "version", "requires"),
@@ -182,6 +183,47 @@ class ModLoader(tk.Toplevel):
             if self.tree.exists(mod.id):
                 self.tree.selection_set(mod.id)
                 self.tree.see(mod.id)
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(100, poll)
+
+    def export_zip(self) -> None:
+        if self.busy:
+            return
+        selected = self.tree.selection()
+        mod = next((item for item in self.mods if selected and item.id == selected[0]), None)
+        if mod is None:
+            messagebox.showinfo("Select a mod", "Select a mod pack to export.", parent=self)
+            return
+        chosen = filedialog.asksaveasfilename(title="Export EDF2027 mod pack",
+                                              defaultextension=".zip", initialfile=f"{mod.id}.zip",
+                                              filetypes=[("Mod ZIP", "*.zip")], parent=self)
+        if not chosen:
+            return
+        self.busy = True
+        self.status_var.set(f"Exporting {mod.id}...")
+        result: queue.Queue[tuple[Path | None, str | None]] = queue.Queue(maxsize=1)
+
+        def worker() -> None:
+            try:
+                result.put((export_mod_archive(mod, Path(chosen)), None))
+            except (OSError, ValueError, RuntimeError) as error:
+                result.put((None, str(error)))
+
+        def poll() -> None:
+            if not self.winfo_exists():
+                return
+            try:
+                archive, error = result.get_nowait()
+            except queue.Empty:
+                self.after(100, poll)
+                return
+            self.busy = False
+            if error:
+                self.status_var.set(f"Export failed: {error}")
+                messagebox.showerror("Cannot export mod", error, parent=self)
+            else:
+                self.status_var.set(f"Exported {mod.id} to {archive}")
 
         threading.Thread(target=worker, daemon=True).start()
         self.after(100, poll)
