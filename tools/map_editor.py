@@ -786,9 +786,31 @@ class MapEditor(tk.Tk):
             listing.insert("end", f"  {path.relative_to(root)}  {path.stat().st_size / 1048576:.1f} MiB\n")
         listing.insert("end", "\nMISSION FOLDERS\n  " + ", ".join(missions) + "\n")
         listing.configure(state="disabled")
-        ttk.Button(window, text="Browse retail debug scripts", command=self.browse_debug_scripts).pack(
-            anchor="w", padx=12, pady=(0, 12))
+        file_actions = ttk.Frame(window)
+        file_actions.pack(anchor="w", padx=12, pady=(0, 12))
+        ttk.Button(file_actions, text="Browse retail debug scripts", command=self.browse_debug_scripts).pack(
+            side="left")
+        ttk.Button(file_actions, text="Edit mission BVM strings", command=self.open_bvm_editor).pack(
+            side="left", padx=(8, 0))
         self.status_var.set(f"Loaded game inventory from {root}")
+
+    def open_bvm_editor(self) -> None:
+        from bvm_editor import BvmEditor
+
+        preferred = (self.game_root / "Mission" / self.mission_var.get() / "Mission.bvm"
+                     if self.game_root else None)
+        if preferred is not None and preferred.is_file():
+            source = preferred
+        else:
+            chosen = filedialog.askopenfilename(title="Open retail mission BVM",
+                                                filetypes=[("EDF mission BVM", "*.bvm")], parent=self)
+            if not chosen:
+                return
+            source = Path(chosen)
+        try:
+            BvmEditor(self, source)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot open BVM", str(error), parent=self)
 
     def browse_debug_scripts(self) -> None:
         if self.game_root is None:

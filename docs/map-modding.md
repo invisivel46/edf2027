@@ -108,6 +108,21 @@ the literal SGSL output is larger than the retail compressed file.
 
 Map Lab replaces texture payloads but does not paint them. It does not yet edit
 mesh geometry, collision meshes, arbitrary object types, or mission bytecode.
+
+### Edit retail mission string references
+
+Choose **Game files**, select the extracted game folder, and use **Edit mission
+BVM strings**. The browser opens the selected mission's `Mission.bvm`; you can
+also choose another `.bvm` file. Search its decoded string table, select a name,
+enter a replacement, and choose **Change selected**. Replacement text must encode
+to exactly the same number of CP932 bytes as the original. This preserves every
+bytecode and string offset. **Export patched BVM** writes a new compressed file
+without changing the extracted original. Place the export at, for example,
+`mod/assets/Mission/M202/Mission.bvm` and stage the mod through the loader.
+Only use names or resources the game can resolve. This edits string references,
+not BVM instructions or control flow. The BVM header and string region follow
+the [community BVM format notes](https://github.com/KCreator/Earth-Defence-Force-Documentation/wiki/BVM-format)
+and were checked against the 85 local EDF 2017 mission BVM files.
 Addition and removal support source objects with `extra == 0xffffffff`; other instances have linked
 metadata that has not been decoded. Map object
 record fields are inferred from the retail files. The exported file passes
