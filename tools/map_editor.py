@@ -16,7 +16,9 @@ from map_history import LayoutHistory
 from map_selection import move_transforms, script_objects, script_zones, select_rectangle
 from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
                  point_in_profile, profile_footprint)
-from xres import extract_texture
+from dds_preview import preview_ppm
+from sgsl import decode
+from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 
 
@@ -1057,7 +1059,7 @@ class MapEditor(tk.Tk):
             return
         window = tk.Toplevel(self)
         window.title("Map Lab textures")
-        window.geometry("620x540")
+        window.geometry("680x790")
         frame = ttk.Frame(window, padding=12)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Map textures", font=("Segoe UI", 13, "bold")).pack(anchor="w")
@@ -1076,7 +1078,14 @@ class MapEditor(tk.Tk):
         ttk.Label(frame, textvariable=detail_var, wraplength=590).pack(anchor="w", pady=(8, 0))
         actions = ttk.Frame(frame)
         actions.pack(fill="x", pady=(10, 0))
+        preview_status = tk.StringVar(value="Choose Preview to inspect the selected DDS.")
+        ttk.Label(frame, textvariable=preview_status).pack(anchor="w", pady=(12, 4))
+        preview_label = ttk.Label(frame)
+        preview_label.pack(anchor="center")
         visible: list[str] = []
+        archive: list[bytes | None] = [None]
+        preview_busy = [False]
+        source = self.map_source.with_suffix(".xRes")
 
         def selected_name() -> str | None:
             selection = names.curselection()
@@ -1163,6 +1172,44 @@ class MapEditor(tk.Tk):
 
             threading.Thread(target=worker, daemon=True).start()
 
+        def preview() -> None:
+            name = selected_name()
+            if name is None or preview_busy[0]:
+                return
+            replacement = self.project.get("texture_overrides", {}).get(name)
+            preview_busy[0] = True
+            preview_status.set(f"Loading {'replacement' if replacement else 'original'} {name}…")
+
+            def worker() -> None:
+                try:
+                    if replacement:
+                        member = Path(replacement).read_bytes()
+                    else:
+                        if archive[0] is None:
+                            archive[0] = decode(source.read_bytes())
+                        member = texture_member(archive[0], name)
+                    width, height, ppm = preview_ppm(member)
+                    self.after(0, lambda: finish(name, replacement, width, height, ppm, None))
+                except (OSError, ValueError) as error:
+                    self.after(0, lambda error=error: finish(name, replacement, 0, 0, None, str(error)))
+
+            def finish(name: str, replacement: str | None, width: int, height: int,
+                       ppm: bytes | None, error: str | None) -> None:
+                preview_busy[0] = False
+                if not window.winfo_exists():
+                    return
+                if error:
+                    preview_status.set(error)
+                    return
+                image = tk.PhotoImage(data=ppm, format="PPM", master=window)
+                preview_label.configure(image=image)
+                preview_label.image = image
+                preview_status.set(f"{name}: {width} × {height} preview " +
+                                   ("(replacement)" if replacement else "(original)"))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        ttk.Button(actions, text="Preview", command=preview).pack(side="left", padx=(0, 7))
         ttk.Button(actions, text="Export original DDS", command=extract).pack(side="left")
         ttk.Button(actions, text="Use replacement DDS", command=replace).pack(side="left", padx=(7, 0))
         ttk.Button(actions, text="Remove replacement", command=remove).pack(side="left", padx=(7, 0))

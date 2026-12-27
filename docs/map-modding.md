@@ -92,7 +92,11 @@ with `tools/mods.py`.
 ### Replace map textures
 
 After Map Lab loads the companion `.xRes`, choose **Textures…** in the inspector.
-Search the texture names, select one, and use **Export original DDS** to get a
+Search the texture names and select one. **Preview** shows the original texture
+or the selected replacement inside Map Lab. The first original preview decodes
+the map archive in the background; later previews reuse it while the browser is
+open. Alpha appears over a checkerboard; alpha-only masks appear in grayscale.
+Use **Export original DDS** to get a
 template in a new local file. Edit its pixels in a DDS editor while keeping its
 header, compression format, dimensions, mip levels, and total byte size. Use
 **Use replacement DDS** to add it to the project; an asterisk marks queued
