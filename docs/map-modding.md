@@ -144,6 +144,12 @@ Search the texture names and select one. **Preview** shows the original texture
 or the selected replacement inside Map Lab. The first original preview decodes
 the map archive in the background; later previews reuse it while the browser is
 open. Alpha appears over a checkerboard; alpha-only masks appear in grayscale.
+For DXT1, DXT3, and DXT5 textures, **Paint** opens a color brush. Choose a
+color and radius, drag across the preview, then **Save DDS and use in mod**.
+Map Lab updates the DDS mip levels, keeps existing transparency and the source
+header/byte size, and queues the saved file as a replacement. **Undo mark**
+removes the most recent brush point before saving. Save to a new filename when
+painting an existing replacement so project Undo can restore the older file.
 Use **Export original DDS** to get a
 template in a new local file. Edit its pixels in a DDS editor while keeping its
 header, compression format, dimensions, mip levels, and total byte size. Use
@@ -154,8 +160,7 @@ mod's `assets/MapXX/` folder alongside any edited `.xMap` and mission script.
 The original `.xRes` remains intact. Building an archive can take a while and
 the literal SGSL output is larger than the retail compressed file.
 
-Map Lab replaces texture payloads but does not paint them. It does not yet edit
-mesh geometry, collision meshes, or arbitrary object types.
+Map Lab does not yet edit mesh geometry, collision meshes, or arbitrary object types.
 
 ### Edit retail mission strings and bytecode
 

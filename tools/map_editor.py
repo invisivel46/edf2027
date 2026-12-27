@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import queue
+import re
+import tempfile
 import threading
 from copy import deepcopy
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_script_check import check_script
@@ -20,6 +23,7 @@ from map_selection import (ScriptMarker, move_script_marker, move_transforms, ro
 from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
                  point_in_profile, profile_footprint)
 from dds_preview import preview_ppm
+from dds_paint import BrushStroke, paint_dds
 from sgsl import decode
 from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
@@ -1425,6 +1429,7 @@ class MapEditor(tk.Tk):
         preview_label.pack(anchor="center")
         visible: list[str] = []
         archive: list[bytes | None] = [None]
+        archive_lock = threading.Lock()
         preview_busy = [False]
         source = self.map_source.with_suffix(".xRes")
 
@@ -1526,9 +1531,10 @@ class MapEditor(tk.Tk):
                     if replacement:
                         member = Path(replacement).read_bytes()
                     else:
-                        if archive[0] is None:
-                            archive[0] = decode(source.read_bytes())
-                        member = texture_member(archive[0], name)
+                        with archive_lock:
+                            if archive[0] is None:
+                                archive[0] = decode(source.read_bytes())
+                            member = texture_member(archive[0], name)
                     width, height, ppm = preview_ppm(member)
                     self.after(0, lambda: finish(name, replacement, width, height, ppm, None))
                 except (OSError, ValueError) as error:
@@ -1550,7 +1556,212 @@ class MapEditor(tk.Tk):
 
             threading.Thread(target=worker, daemon=True).start()
 
+        def paint() -> None:
+            name = selected_name()
+            if name is None:
+                return
+            info = self.map_textures[name.casefold()]
+            if info.header[84:88] not in (b"DXT1", b"DXT3", b"DXT5"):
+                messagebox.showinfo("Paint texture", "This DDS format cannot be painted yet.", parent=window)
+                return
+            original_map = self.map_source
+            original_digest = self.resource_digest
+            replacement = self.project.get("texture_overrides", {}).get(name)
+            painter = tk.Toplevel(window)
+            painter.title(f"Paint {name}")
+            painter.geometry("430x490")
+            panel = ttk.Frame(painter, padding=12)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(panel, text="Paint color on this texture. Alpha and DDS layout stay intact.",
+                      wraplength=400).pack(anchor="w")
+            canvas = tk.Canvas(panel, width=320, height=320, bg="#27313a", highlightthickness=0)
+            canvas.pack(pady=8)
+            controls = ttk.Frame(panel)
+            controls.pack(fill="x")
+            color_var = tk.StringVar(value="#ff5533")
+            size_var = tk.DoubleVar(value=16)
+            ttk.Label(controls, text="Color").pack(side="left")
+            ttk.Entry(controls, textvariable=color_var, width=9).pack(side="left", padx=(5, 5))
+
+            def choose_color() -> None:
+                chosen = colorchooser.askcolor(color=color_var.get(), parent=painter)[1]
+                if chosen:
+                    color_var.set(chosen)
+
+            ttk.Button(controls, text="Choose", command=choose_color).pack(side="left")
+            ttk.Label(controls, text="Radius").pack(side="left", padx=(12, 4))
+            ttk.Scale(controls, from_=2, to=60, variable=size_var, orient="horizontal",
+                      length=100).pack(side="left")
+            status = tk.StringVar(value="Loading DDS texture...")
+            ttk.Label(panel, textvariable=status, wraplength=400).pack(anchor="w", pady=(8, 0))
+            actions_paint = ttk.Frame(panel)
+            actions_paint.pack(fill="x", pady=(8, 0))
+            member: list[bytes | None] = [None]
+            dimensions = [320, 320]
+            strokes: list[BrushStroke] = []
+            last = [None]
+            last_saved: list[Path | None] = [None]
+            saving = [False]
+            save_result: queue.Queue[tuple[Path, str | None]] = queue.Queue()
+            load_result: queue.Queue[tuple[bytes | None, int, int, bytes | None, str | None]] = queue.Queue()
+
+            def redraw_strokes() -> None:
+                canvas.delete("brush")
+                width, height = dimensions
+                for stroke in strokes:
+                    px, py = stroke.x * width, stroke.y * height
+                    radius = stroke.radius * max(width, height)
+                    color = "#%02x%02x%02x" % stroke.color
+                    canvas.create_oval(px-radius, py-radius, px+radius, py+radius,
+                                       fill=color, outline="", stipple="gray50", tags="brush")
+                status.set(f"{len(strokes)} brush marks. Save DDS to use this texture in the mod.")
+
+            def mark(event: tk.Event) -> None:
+                if member[0] is None or saving[0]:
+                    return
+                color = color_var.get().strip()
+                if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                    status.set("Color must be #RRGGBB.")
+                    return
+                width, height = dimensions
+                px, py = min(max(event.x, 0), width), min(max(event.y, 0), height)
+                if last[0] and (px-last[0][0]) ** 2 + (py-last[0][1]) ** 2 < 9:
+                    return
+                last[0] = (px, py)
+                strokes.append(BrushStroke(px / width, py / height, size_var.get() / max(width, height),
+                                           tuple(bytes.fromhex(color[1:]))))
+                redraw_strokes()
+
+            canvas.bind("<Button-1>", mark)
+            canvas.bind("<B1-Motion>", mark)
+            canvas.bind("<ButtonRelease-1>", lambda _: last.__setitem__(0, None))
+
+            def undo_stroke() -> None:
+                if strokes:
+                    strokes.pop()
+                    redraw_strokes()
+
+            ttk.Button(actions_paint, text="Undo mark", command=undo_stroke).pack(side="left")
+
+            def save_painted() -> None:
+                if member[0] is None or not strokes or saving[0]:
+                    return
+                if self.map_source != original_map or self.resource_digest != original_digest or (
+                    self.project.get("texture_overrides") and
+                    self.project.get("res_sha256") != original_digest
+                ):
+                    status.set("The map resource source changed; reopen the texture before saving.")
+                    return
+                chosen = filedialog.asksaveasfilename(title=f"Save painted {name}",
+                                                     initialfile=Path(name).stem + "-paint.dds",
+                                                     defaultextension=".dds", parent=painter,
+                                                     filetypes=[("DDS texture", "*.dds")])
+                if not chosen:
+                    return
+                target = Path(chosen).resolve()
+                if (replacement and target == Path(replacement).resolve()) or target == last_saved[0]:
+                    status.set("Choose a new DDS filename to keep the previous replacement available for Undo.")
+                    return
+                saving[0] = True
+                status.set("Encoding painted DDS and mip levels...")
+                chosen_strokes = list(strokes)
+                input_bytes = member[0]
+
+                def encode_worker() -> None:
+                    temporary: Path | None = None
+                    try:
+                        result = paint_dds(input_bytes, chosen_strokes)
+                        if len(result) != info.size or dds_header(result) != info.header:
+                            raise ValueError("Painted DDS no longer matches the source texture layout")
+                        descriptor, path = tempfile.mkstemp(prefix=".edf2027-paint-", dir=target.parent)
+                        temporary = Path(path)
+                        with os.fdopen(descriptor, "wb") as handle:
+                            handle.write(result)
+                        os.replace(temporary, target)
+                        temporary = None
+                        save_result.put((target, None))
+                    except (OSError, ValueError) as error:
+                        if temporary is not None:
+                            temporary.unlink(missing_ok=True)
+                        save_result.put((target, str(error)))
+
+                threading.Thread(target=encode_worker, daemon=True).start()
+                self.after(50, poll_save)
+
+            def poll_save() -> None:
+                try:
+                    target, error = save_result.get_nowait()
+                except queue.Empty:
+                    self.after(50, poll_save)
+                    return
+                finish_save(target, error)
+
+            def finish_save(target: Path, error: str | None) -> None:
+                saving[0] = False
+                if error:
+                    if painter.winfo_exists():
+                        status.set(error)
+                    return
+                if self.map_source != original_map or self.resource_digest != original_digest:
+                    self.status_var.set(f"Painted DDS saved to {target}; reopen its map to attach it.")
+                    return
+                before = self._layout_snapshot()
+                self.project.setdefault("texture_overrides", {})[name] = str(target)
+                self.project["res_sha256"] = original_digest
+                self._record_layout(before)
+                last_saved[0] = target
+                if window.winfo_exists():
+                    refresh(name)
+                self.status_var.set(f"Painted texture queued: {name}")
+                if painter.winfo_exists():
+                    status.set(f"Saved and queued {target.name}")
+
+            ttk.Button(actions_paint, text="Save DDS and use in mod", command=save_painted).pack(side="right")
+
+            def load_worker() -> None:
+                try:
+                    if replacement:
+                        data = Path(replacement).read_bytes()
+                    else:
+                        with archive_lock:
+                            if archive[0] is None:
+                                archive[0] = decode(source.read_bytes())
+                            data = texture_member(archive[0], name)
+                    width, height, ppm = preview_ppm(data)
+                    load_result.put((data, width, height, ppm, None))
+                except (OSError, ValueError) as error:
+                    load_result.put((None, 0, 0, None, str(error)))
+
+            def poll_load() -> None:
+                if not painter.winfo_exists():
+                    return
+                try:
+                    data, width, height, ppm, error = load_result.get_nowait()
+                except queue.Empty:
+                    painter.after(50, poll_load)
+                    return
+                finish_load(data, width, height, ppm, error)
+
+            def finish_load(data: bytes | None, width: int, height: int,
+                            ppm: bytes | None, error: str | None) -> None:
+                if not painter.winfo_exists():
+                    return
+                if error:
+                    status.set(error)
+                    return
+                member[0] = data
+                dimensions[:] = [width, height]
+                canvas.configure(width=width, height=height)
+                image = tk.PhotoImage(data=ppm, format="PPM", master=painter)
+                canvas.create_image(0, 0, image=image, anchor="nw")
+                canvas.image = image
+                status.set("Drag on the texture to paint color, then save the DDS.")
+
+            threading.Thread(target=load_worker, daemon=True).start()
+            painter.after(50, poll_load)
+
         ttk.Button(actions, text="Preview", command=preview).pack(side="left", padx=(0, 7))
+        ttk.Button(actions, text="Paint", command=paint).pack(side="left", padx=(0, 7))
         ttk.Button(actions, text="Export original DDS", command=extract).pack(side="left")
         ttk.Button(actions, text="Use replacement DDS", command=replace).pack(side="left", padx=(7, 0))
         ttk.Button(actions, text="Remove replacement", command=remove).pack(side="left", padx=(7, 0))
