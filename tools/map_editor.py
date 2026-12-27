@@ -33,6 +33,7 @@ from dds_paint import BrushStroke, paint_dds
 from sgsl import decode
 from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
+from xmap_collision import map_collision_groups
 
 
 class MapEditor(tk.Tk):
@@ -51,6 +52,7 @@ class MapEditor(tk.Tk):
         self.map_data: bytes | None = None
         self.map_instances = []
         self.map_models: list[str] = []
+        self.map_collision_groups: dict[str, tuple[int, ...]] = {}
         self.safe_templates: dict[str, int] = {}
         self.map_profiles: dict[str, ModelProfile] = {}
         self.map_textures: dict[str, TextureInfo] = {}
@@ -892,6 +894,7 @@ class MapEditor(tk.Tk):
         self.map_selection.clear()
         self.map_instances = []
         self.map_models = []
+        self.map_collision_groups = {}
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -923,6 +926,7 @@ class MapEditor(tk.Tk):
         self.map_selection.clear()
         self.map_instances = []
         self.map_models = []
+        self.map_collision_groups = {}
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -1239,7 +1243,9 @@ class MapEditor(tk.Tk):
                  self.map_models[self.project["map_clones"][index - len(self.map_instances)]["source_index"]])
         state = (" (new)" if index >= len(self.map_instances) else
                  " (removed; Delete restores)" if index in self.project.get("map_removed", []) else "")
-        self.status_var.set(f"Map object #{index}: {model}{state}")
+        collision = self.map_collision_groups.get(model.casefold(), ())
+        summary = " + ".join(str(count) for count in collision) if collision else "none found"
+        self.status_var.set(f"Map object #{index}: {model}{state} · SSC entries: {summary}")
         self.draw()
 
     def go_to_object(self) -> None:
@@ -1415,13 +1421,14 @@ class MapEditor(tk.Tk):
         ttk.Entry(controls, textvariable=query, width=32).pack(side="left", padx=(7, 10))
         linked_only = tk.BooleanVar(value=False)
         ttk.Checkbutton(controls, text="Linked metadata only", variable=linked_only).pack(side="left")
-        columns = ("index", "model", "x", "y", "z", "yaw", "metadata", "state")
+        columns = ("index", "model", "collision", "x", "y", "z", "yaw", "metadata", "state")
         list_frame = ttk.Frame(window)
         list_frame.pack(fill="both", expand=True, padx=10)
         listing = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="browse")
-        headings = (("index", "#", 65), ("model", "Model", 250), ("x", "X", 90),
+        headings = (("index", "#", 65), ("model", "Model", 210),
+                    ("collision", "SSC entries", 85), ("x", "X", 90),
                     ("y", "Y", 90), ("z", "Z", 90), ("yaw", "Yaw", 90),
-                    ("metadata", "Extra (raw)", 105), ("state", "State", 95))
+                    ("metadata", "Extra (raw)", 95), ("state", "State", 80))
         for column, label, width in headings:
             listing.heading(column, text=label)
             listing.column(column, width=width, stretch=column == "model")
@@ -1446,6 +1453,8 @@ class MapEditor(tk.Tk):
                 if linked_only.get() and extra == 0xFFFFFFFF:
                     continue
                 model = self.map_models[source]
+                collision = self.map_collision_groups.get(model.casefold(), ())
+                collision_text = " + ".join(str(count) for count in collision) if collision else "—"
                 metadata = "—" if extra == 0xFFFFFFFF else f"0x{extra:08X}"
                 if search and not any(search in field.casefold() for field in
                                       (str(index), model, metadata)):
@@ -1458,7 +1467,8 @@ class MapEditor(tk.Tk):
                          "removed" if index in removed else
                          "edited" if str(index) in self.project.get("map_changes", {}) else "original")
                 listing.insert("", "end", iid=str(index), values=(
-                    index, model, f"{x:g}", f"{y:g}", f"{z:g}", f"{yaw:g}", metadata, state))
+                    index, model, collision_text, f"{x:g}", f"{y:g}", f"{z:g}",
+                    f"{yaw:g}", metadata, state))
                 shown += 1
             count_text.set(f"Showing {shown} of {matching} matching objects (500 row limit).")
 
@@ -1496,6 +1506,7 @@ class MapEditor(tk.Tk):
         data, _ = read_xmap(source)
         found = xmap_instances(data)
         models = instance_models(data)
+        collisions = map_collision_groups(data)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         expected = self.project.get("map_sha256")
         has_map_edits = any(self.project.get(name) for name in
@@ -1512,6 +1523,7 @@ class MapEditor(tk.Tk):
             raise ValueError("This project contains an invalid or unsupported removal")
         self.map_source, self.map_data, self.map_instances = source, data, found
         self.map_models = models
+        self.map_collision_groups = collisions
         self.safe_templates = {}
         for index, instance in enumerate(found):
             if instance.extra == 0xFFFFFFFF:
