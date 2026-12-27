@@ -65,7 +65,14 @@ geometry and texture metadata cache under
 that cache. Without the companion `.xRes`, the editor still shows instance dots.
 Selecting a dot or footprint shows its `.Dxm` model name. Choose a name in
 **Model** to highlight matching objects, and use **Find next** to cycle through
-them. Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
+them. **Object browser** lists object indices, model names, current positions,
+yaw, edit state, and the raw `extra` field. Search by model, index, or `extra`
+value; **Linked metadata only** narrows the list to records whose `extra` field
+is not `0xffffffff`. Double-click a result or choose **Go to object** to center
+it on the map. The browser shows up to 500 matching rows at once; refine the
+search to see later matches. The meaning of nonempty `extra` values is still
+unverified, so cloning and removal remain guarded for those records.
+Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,
 then drag any highlighted object to move the group together. **Snap 10** applies

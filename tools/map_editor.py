@@ -177,6 +177,7 @@ class MapEditor(tk.Tk):
         model_actions = ttk.Frame(side)
         model_actions.pack(fill="x", pady=(4, 0))
         ttk.Button(model_actions, text="Find next", command=self.find_model).pack(side="left")
+        ttk.Button(model_actions, text="Object browser", command=self.open_object_browser).pack(side="left", padx=(5, 0))
         ttk.Button(model_actions, text="Revert moves", command=self.revert_map_moves).pack(side="left", padx=(5, 0))
         ttk.Button(model_actions, text="Textures…", command=self.open_textures).pack(side="left", padx=(5, 0))
         group_actions = ttk.Frame(side)
@@ -1133,6 +1134,84 @@ class MapEditor(tk.Tk):
         self._select_map(next_index, center=True)
         stamp = "Stamp available" if model.casefold() in self.safe_templates else "Stamp unavailable (linked metadata)"
         self.status_var.set(f"{model}: object #{next_index} of {len(matches)} matches. {stamp}. Find next to cycle.")
+
+    def open_object_browser(self) -> tk.Toplevel | None:
+        if not self.map_instances:
+            messagebox.showinfo("Object browser", "Open an extracted .xMap first.")
+            return None
+        window = tk.Toplevel(self)
+        window.title("Map object browser")
+        window.geometry("980x620")
+        window.configure(bg="#101923")
+        controls = ttk.Frame(window)
+        controls.pack(fill="x", padx=10, pady=(10, 6))
+        ttk.Label(controls, text="Search model, index, or metadata").pack(side="left")
+        query = tk.StringVar()
+        ttk.Entry(controls, textvariable=query, width=32).pack(side="left", padx=(7, 10))
+        linked_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(controls, text="Linked metadata only", variable=linked_only).pack(side="left")
+        columns = ("index", "model", "x", "y", "z", "yaw", "metadata", "state")
+        list_frame = ttk.Frame(window)
+        list_frame.pack(fill="both", expand=True, padx=10)
+        listing = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="browse")
+        headings = (("index", "#", 65), ("model", "Model", 250), ("x", "X", 90),
+                    ("y", "Y", 90), ("z", "Z", 90), ("yaw", "Yaw", 90),
+                    ("metadata", "Extra (raw)", 105), ("state", "State", 95))
+        for column, label, width in headings:
+            listing.heading(column, text=label)
+            listing.column(column, width=width, stretch=column == "model")
+        listing.pack(side="left", fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=listing.yview)
+        scrollbar.pack(side="right", fill="y")
+        listing.configure(yscrollcommand=scrollbar.set)
+        footer = ttk.Frame(window)
+        footer.pack(fill="x", padx=10, pady=(6, 10))
+        count_text = tk.StringVar()
+        ttk.Label(footer, textvariable=count_text).pack(side="left")
+
+        def refresh(*_unused) -> None:
+            listing.delete(*listing.get_children())
+            search = query.get().strip().casefold()
+            removed = set(self.project.get("map_removed", []))
+            shown = matching = 0
+            for index in range(self._map_total()):
+                source = (index if index < len(self.map_instances) else
+                          self.project["map_clones"][index - len(self.map_instances)]["source_index"])
+                extra = self.map_instances[source].extra
+                if linked_only.get() and extra == 0xFFFFFFFF:
+                    continue
+                model = self.map_models[source]
+                metadata = "—" if extra == 0xFFFFFFFF else f"0x{extra:08X}"
+                if search and not any(search in field.casefold() for field in
+                                      (str(index), model, metadata)):
+                    continue
+                matching += 1
+                if shown >= 500:
+                    continue
+                x, y, z, _, yaw, _ = self._map_transform(index)
+                state = ("new" if index >= len(self.map_instances) else
+                         "removed" if index in removed else
+                         "edited" if str(index) in self.project.get("map_changes", {}) else "original")
+                listing.insert("", "end", iid=str(index), values=(
+                    index, model, f"{x:g}", f"{y:g}", f"{z:g}", f"{yaw:g}", metadata, state))
+                shown += 1
+            count_text.set(f"Showing {shown} of {matching} matching objects (500 row limit).")
+
+        def go_to(_event=None) -> None:
+            selected = listing.selection()
+            if not selected:
+                return
+            index = int(selected[0])
+            self.mode_var.set("Map objects")
+            self._select_map(index, center=True)
+
+        ttk.Button(footer, text="Refresh", command=refresh).pack(side="right")
+        ttk.Button(footer, text="Go to object", command=go_to).pack(side="right", padx=(0, 7))
+        listing.bind("<Double-1>", go_to)
+        query.trace_add("write", refresh)
+        linked_only.trace_add("write", refresh)
+        refresh()
+        return window
 
     def revert_map_moves(self) -> None:
         originals = [index for index in self.map_selection if index < len(self.map_instances)]
