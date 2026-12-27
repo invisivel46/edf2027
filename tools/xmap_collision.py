@@ -161,15 +161,24 @@ def model_collision_mesh(data: bytes, name: str, group_index: int = 0,
     return ssc_triangles(data[entry.offset:entry.offset + entry.size], group_index, max_triangles)
 
 
-def scale_ssc_resource(resource: bytes, factor: float) -> bytes:
-    """Uniformly scale SSC vertices and broad-phase nodes without changing layout."""
-    if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
-        raise ValueError("model scale must be between 0.25 and 4")
+def scale_axes(factor: float | list[float] | tuple[float, ...]) -> tuple[float, float, float]:
+    """Accept legacy uniform factors and independent positive XYZ factors."""
+    axes = (factor,) * 3 if type(factor) in (int, float) else factor
+    if not isinstance(axes, (tuple, list)) or len(axes) != 3 or any(
+            type(value) not in (int, float) or not math.isfinite(value) or
+            not 0.25 <= value <= 4 for value in axes):
+        raise ValueError("model X, Y, and Z scales must each be between 0.25 and 4")
+    return tuple(float(value) for value in axes)
+
+
+def scale_ssc_resource(resource: bytes, factor: float | list[float] | tuple[float, ...]) -> bytes:
+    """Scale SSC vertices, planes, and broad-phase nodes without changing layout."""
+    axes = scale_axes(factor)
     headers = tuple(_ssc_headers(resource))
     if not headers or tuple(map(len, ssc_bounds(resource))) != tuple(
             count for _, count, _ in headers):
         raise ValueError("model has no complete SSC collision bounds")
-    if factor == 1:
+    if axes == (1, 1, 1):
         return resource
     nodes: set[int] = set()
     vertices: set[int] = set()
@@ -201,21 +210,34 @@ def scale_ssc_resource(resource: bytes, factor: float) -> bytes:
     planes -= vertices  # Some retail records use a vertex as their fourth reference.
     patched = bytearray(resource)
 
-    def scale_word(position: int) -> None:
+    def scale_word(position: int, multiplier: float) -> None:
         old = struct.unpack_from("<f", resource, position)[0]
-        value = old * factor
+        value = old * multiplier
         if not math.isfinite(value) or abs(value) > 100000:
             raise ValueError("scaled SSC coordinate exceeds +/-100000")
         struct.pack_into("<f", patched, position, value)
 
     for node in nodes:
-        for position in (*range(node, node + 12, 4), *range(node + 16, node + 28, 4), node + 32):
-            scale_word(position)
+        for axis, multiplier in enumerate(axes):
+            scale_word(node + axis * 4, multiplier)
+            scale_word(node + 16 + axis * 4, multiplier)
+        half = struct.unpack_from("<3f", patched, node + 16)
+        struct.pack_into("<f", patched, node + 32,
+                         math.sqrt(sum(value * value for value in half)))
     for vertex in vertices:
-        for position in range(vertex, vertex + 12, 4):
-            scale_word(position)
+        for axis, multiplier in enumerate(axes):
+            scale_word(vertex + axis * 4, multiplier)
     for plane in planes:
-        scale_word(plane + 12)
+        normal = struct.unpack_from("<3f", resource, plane)
+        transformed = tuple(value / multiplier for value, multiplier in zip(normal, axes))
+        length = math.sqrt(sum(value * value for value in transformed))
+        original_length = math.sqrt(sum(value * value for value in normal))
+        if not math.isfinite(length) or length <= 1e-12 or original_length <= 1e-12:
+            raise ValueError("SSC plane has an invalid transformed normal")
+        multiplier = original_length / length
+        struct.pack_into("<3f", patched, plane, *(value * multiplier for value in transformed))
+        # Plane n·x + d = 0 follows the inverse transpose of the scale.
+        scale_word(plane + 12, multiplier)
     result = bytes(patched)
     if tuple(map(len, ssc_bounds(result))) != tuple(count for _, count, _ in headers):
         raise ValueError("scaled SSC bounds failed validation")
@@ -224,7 +246,8 @@ def scale_ssc_resource(resource: bytes, factor: float) -> bytes:
     return result
 
 
-def scale_model_collision(data: bytes, name: str, factor: float) -> bytes:
+def scale_model_collision(data: bytes, name: str,
+                          factor: float | list[float] | tuple[float, ...]) -> bytes:
     """Scale one embedded XMAP model's SSC collision resources in place."""
     matches = [entry for entry in entries(data) if entry.name.casefold() == name.casefold()]
     if len(matches) != 1 or not name.casefold().endswith(".dxm"):

@@ -140,17 +140,23 @@ The parser traversed 685,314 triangles in the seven retail maps with matching
 triangle counts and no invalid vertex pointers. Some stored plane records did
 not match their three linked vertices, so the preview uses vertex positions
 and leaves plane interpretation for future editing work.
-**Scale selected model…** applies a uniform 0.25–4× scale to every instance of
-the selected `.Dxm` model in the current map, including clones. Map Lab previews
+**Scale selected model…** accepts separate X, Y, and Z factors from 0.25 to 4
+for every instance of the selected `.Dxm` model, including clones. Enter
+`1 1 1` to restore the original. Map Lab previews
 the new visual footprint and SSC bounds; project Undo and Redo restore the scale.
 **Build mod** writes paired `.xMap` collision and `.xRes` model assets. **Export
 map** also writes a matching `.xRes` beside the chosen `.xMap` when a model scale
 is queued. It requires an unused companion filename and keeps both extracted
-source files intact. The scale changes all POSITION vertices and SSC collision
-vertices and tree bounds; it does not edit individual triangles or model parts.
+source files intact. The scale changes POSITION vertices, NORMAL and TANGENT
+directions, SSC collision vertices, planes, and tree bounds. Older projects
+with a single uniform factor still load. It does not edit individual triangles
+or model parts.
 At 1.5×, all 606 readable SSC model resources across the seven extracted maps
 passed the scale writer's same-size checks. All 148 Map01 collision models had
 matching `.xRes` models and scaled POSITION streams.
+A staged Map01 building stretched X 1.5×, Y 2×, Z 0.75× reached Mission 1
+gameplay with both patched archives; `groundprobe` measured Y 47.00 at the
+building, versus Y 23.50 before scaling.
 Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,
@@ -246,7 +252,7 @@ mod's `assets/MapXX/` folder alongside any edited `.xMap` and mission script.
 The original `.xRes` remains intact. Building an archive can take a while and
 the literal SGSL output is larger than the retail compressed file.
 
-Map Lab can uniformly scale existing model and collision geometry. It does not
+Map Lab can scale existing model and collision geometry along each axis. It does not
 yet move individual vertices, create new meshes, or add arbitrary object types.
 
 ### Edit retail mission strings and bytecode

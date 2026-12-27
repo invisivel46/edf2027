@@ -113,8 +113,11 @@ def validate_project(data: dict) -> dict:
         if name.casefold() in scale_names:
             raise ValueError("Duplicate model scale name ignoring case")
         scale_names.add(name.casefold())
-        if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
-            raise ValueError(f"Model {name} scale must be 0.25..4")
+        from xmap_collision import scale_axes
+        try:
+            scale_axes(factor)
+        except ValueError as error:
+            raise ValueError(f"Model {name}: {error}") from error
     if changes or clones or removed or textures or scales:
         digest = data.get("map_sha256")
         if not isinstance(digest, str) or len(digest) != 64 or any(

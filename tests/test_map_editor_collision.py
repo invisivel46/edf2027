@@ -103,13 +103,13 @@ def test_model_scale_previews_undo_and_exports_both_assets(tmp_path, monkeypatch
         editor.project.update(map_asset="Map01/Map01.xMap",
                               map_sha256=hashlib.sha256(source_map.read_bytes()).hexdigest())
         editor.map_selected = 0
-        monkeypatch.setattr("map_editor.simpledialog.askfloat", lambda *args, **kwargs: 1.5)
+        monkeypatch.setattr("map_editor.simpledialog.askstring", lambda *args, **kwargs: "1.5 2 0.5")
         editor.scale_selected_model()
-        assert editor._profile_for(0).bounds == (-7.5, 0, -15, 7.5, 30, 15)
+        assert editor._profile_for(0).bounds == (-7.5, 0, -5, 7.5, 40, 5)
         editor.undo_layout()
         assert not editor.project["model_scales"]
         editor.redo_layout()
-        assert editor.project["model_scales"] == {"House.Dxm": 1.5}
+        assert editor.project["model_scales"] == {"House.Dxm": [1.5, 2, 0.5]}
         target = tmp_path / "export" / "Map01.xMap"
         target.parent.mkdir()
         monkeypatch.setattr("map_editor.filedialog.asksaveasfilename", lambda **kwargs: str(target))

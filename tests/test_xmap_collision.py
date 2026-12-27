@@ -96,3 +96,15 @@ def test_uniform_scale_changes_vertices_bounds_and_preserves_vertex_alias():
     assert struct.unpack_from("<f", scale_ssc_resource(bytes(aliased), 1.5), 136)[0] == 1
     with pytest.raises(ValueError, match="scale"):
         scale_ssc_resource(original, 0)
+
+
+def test_axis_scale_transforms_triangle_plane_and_bounds():
+    original = bytearray(_triangle_ssc())
+    struct.pack_into("<4f", original, 172, 0.6, 0.8, 0, -2)
+    result = scale_ssc_resource(bytes(original), [2, 1, 0.5])
+    assert ssc_triangles(result).triangles[0].vertices[1] == (2, 0, 0)
+    assert ssc_bounds(result)[0][0].half == pytest.approx((1, 0, 0.25))
+    plane = struct.unpack_from("<4f", result, 172)
+    assert plane == pytest.approx((0.3 / math.hypot(0.3, 0.8),
+                                   0.8 / math.hypot(0.3, 0.8), 0,
+                                   -2 / math.hypot(0.3, 0.8)))

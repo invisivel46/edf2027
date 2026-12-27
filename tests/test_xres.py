@@ -1,4 +1,5 @@
 import hashlib
+import math
 import struct
 import sys
 import tempfile
@@ -85,6 +86,33 @@ def test_model_scale_keeps_dxb_layout_and_texture():
         replace_models(original, {"Missing.Dxm": 1.5})
 
 
+def test_model_axis_scale_bounds():
+    assert dxm_profile(scale_dxm_model(sample_dxm(), [2, 0.5, 3])).bounds == (
+        -10, 0, -30, 10, 10, 30)
+
+
+def test_axis_scale_transforms_normal_and_tangent():
+    model = bytearray(224)
+    model[:116] = sample_dxm()[:116]
+    mesh = 72
+    struct.pack_into("<IIIII", model, mesh + 8, 3, 44, 2, 80, 36)
+    for index, semantic in enumerate((0, 1, 3)):
+        struct.pack_into("<III", model, mesh + 44 + index * 12, index * 12, 2, semantic)
+    for index, x in enumerate((-5, 5)):
+        offset = mesh + 80 + index * 36
+        struct.pack_into("<3f", model, offset, x, 0, 10)
+        struct.pack_into("<3f", model, offset + 12, 0.6, 0.8, 0)
+        struct.pack_into("<3f", model, offset + 24, 0.8, -0.6, 0)
+    changed = scale_dxm_model(bytes(model), [2, 1, 0.5])
+    assert struct.unpack_from("<3f", changed, 152) == (-10, 0, 5)
+    normal = struct.unpack_from("<3f", changed, 164)
+    tangent = struct.unpack_from("<3f", changed, 176)
+    assert normal == pytest.approx(tuple(value / math.hypot(0.3, 0.8)
+                                         for value in (0.3, 0.8, 0)), abs=1e-6)
+    assert tangent == pytest.approx(tuple(value / math.hypot(1.6, 0.6)
+                                          for value in (1.6, -0.6, 0)), abs=1e-6)
+
+
 def test_catalog_and_exported_texture_roundtrip_without_changing_source():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -139,14 +167,14 @@ def test_map_mod_packages_matching_visible_and_collision_model_scale(tmp_path):
                "spawns": [], "script": "", "map_asset": "Map01/Map01.xMap",
                "map_sha256": hashlib.sha256(xmap.read_bytes()).hexdigest(),
                "res_sha256": hashlib.sha256(xres.read_bytes()).hexdigest(),
-               "model_scales": {"House.Dxm": 1.5}}
+               "model_scales": {"House.Dxm": [1.5, 2, 0.5]}}
     output = build_project_mod(project, tmp_path / "mods" / "scaled-city", "scaled-city", xmap)
     changed_map = decode((output / "assets" / "Map01" / "Map01.xMap").read_bytes())
     changed_res = decode((output / "assets" / "Map01" / "Map01.xRes").read_bytes())
     assert model_collision_mesh(changed_map, "House.Dxm").triangles[0].vertices[1] == (1.5, 0, 0)
     model = next(entry for entry in dxb_entries(changed_res) if entry.name == "House.Dxm")
     assert dxm_profile(changed_res[model.offset:model.offset + model.size]).bounds == (
-        -7.5, 0, -15, 7.5, 30, 15)
+        -7.5, 0, -5, 7.5, 40, 5)
     assert model_collision_mesh(decode(xmap.read_bytes()), "House.Dxm").triangles[0].vertices[1] == (1, 0, 0)
     del project["res_sha256"]
     with pytest.raises(ValueError, match="source .xRes SHA-256"):

@@ -9,6 +9,7 @@ import struct
 
 from dxm import dds_header, dxb_entries, dxm_profile
 from sgsl import decode, encode_literals
+from xmap_collision import scale_axes
 
 
 def texture_member(data: bytes, name: str) -> bytes:
@@ -43,17 +44,16 @@ def replace_textures(data: bytes, replacements: dict[str, bytes]) -> bytes:
     return bytes(patched)
 
 
-def scale_dxm_model(data: bytes, factor: float) -> bytes:
-    """Scale all POSITION streams in a same-layout static DXM model."""
-    if type(factor) not in (int, float) or not math.isfinite(factor) or not 0.25 <= factor <= 4:
-        raise ValueError("model scale must be between 0.25 and 4")
+def scale_dxm_model(data: bytes, factor: float | list[float] | tuple[float, ...]) -> bytes:
+    """Scale static DXM positions and transform normal and tangent streams."""
+    axes = scale_axes(factor)
     before = dxm_profile(data)
     if before is None:
         raise ValueError("DXM has no readable POSITION stream")
-    if factor == 1:
+    if axes == (1, 1, 1):
         return data
     patched = bytearray(data)
-    positions = set()
+    attributes: dict[int, int] = {}
     object_count, object_table = struct.unpack_from("<II", data, 24)
     for object_index in range(object_count):
         obj = object_table + object_index * 40
@@ -64,20 +64,33 @@ def scale_dxm_model(data: bytes, factor: float) -> bytes:
             vertex_count, vertex_ref, stride = struct.unpack_from("<III", data, mesh + 16)
             for layout_index in range(layout_count):
                 item = mesh + layout_ref + layout_index * 12
-                position_offset, format_, semantic = struct.unpack_from("<III", data, item)
-                if semantic == 0 and format_ == 2:
-                    first = mesh + vertex_ref + position_offset
-                    positions.update(first + index * stride for index in range(vertex_count))
-    for position in positions:
+                attribute_offset, format_, semantic = struct.unpack_from("<III", data, item)
+                if semantic in (0, 1, 3) and format_ == 2:
+                    if stride < attribute_offset + 12 or vertex_count > 2_000_000 or \
+                            mesh + vertex_ref + attribute_offset + (vertex_count - 1) * stride + 12 > len(data):
+                        raise ValueError("DXM attribute stream outside model")
+                    first = mesh + vertex_ref + attribute_offset
+                    for index in range(vertex_count):
+                        position = first + index * stride
+                        if position in attributes and attributes[position] != semantic:
+                            raise ValueError("DXM attributes overlap")
+                        attributes[position] = semantic
+    for position, semantic in attributes.items():
         point = struct.unpack_from("<3f", data, position)
-        scaled = tuple(value * factor for value in point)
+        scaled = tuple(value * multiplier if semantic != 1 else value / multiplier
+                       for value, multiplier in zip(point, axes))
+        if semantic != 0:
+            length = math.sqrt(sum(value * value for value in scaled))
+            if length > 1e-12:
+                scaled = tuple(value / length for value in scaled)
         if not all(math.isfinite(value) and abs(value) <= 100000 for value in scaled):
             raise ValueError("scaled DXM coordinate exceeds +/-100000")
         struct.pack_into("<3f", patched, position, *scaled)
     result = bytes(patched)
     after = dxm_profile(result)
-    if after is None or any(abs(old * factor - new) > max(0.01, abs(old * factor) * 1e-5)
-                            for old, new in zip(before.bounds, after.bounds)):
+    if after is None or any(abs(old * axes[index % 3] - new) >
+                            max(0.01, abs(old * axes[index % 3]) * 1e-5)
+                            for index, (old, new) in enumerate(zip(before.bounds, after.bounds))):
         raise ValueError("scaled DXM bounds failed validation")
     return result
 

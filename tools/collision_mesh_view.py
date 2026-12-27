@@ -13,7 +13,8 @@ from xmap_collision import (CollisionBounds, CollisionMesh, transform_collision_
 class CollisionMeshView(tk.Toplevel):
     def __init__(self, parent: tk.Misc, model: str, transform: tuple[float, ...],
                  groups: tuple[tuple[CollisionBounds, ...], ...],
-                 load_mesh: Callable[[int], CollisionMesh], model_scale: float = 1) -> None:
+                 load_mesh: Callable[[int], CollisionMesh],
+                 model_scale: tuple[float, float, float] = (1, 1, 1)) -> None:
         super().__init__(parent)
         self.title(f"SSC collision mesh · {model}")
         self.geometry("980x680")
@@ -123,7 +124,8 @@ class CollisionMeshView(tk.Toplevel):
         turn = int(self.angle.get().rstrip("°")) // 90
         rendered = []
         for triangle in mesh.triangles:
-            vertices = [transform_collision_vertex(tuple(value * self.model_scale for value in vertex),
+            vertices = [transform_collision_vertex(tuple(value * self.model_scale[axis]
+                                                         for axis, value in enumerate(vertex)),
                                                    self.transform)
                         for vertex in triangle.vertices]
             depth = sum(sum(camera_axes(point[0] - self.camera[0], point[2] - self.camera[2], turn))

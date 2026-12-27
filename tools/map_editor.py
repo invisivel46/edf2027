@@ -470,8 +470,10 @@ class MapEditor(tk.Tk):
         for group_index, group in enumerate(groups):
             color = "#3de0cd" if group_index == 0 else "#bd91ff"
             for bounds in group:
-                bounds = CollisionBounds(tuple(value * factor for value in bounds.center),
-                                         tuple(value * factor for value in bounds.half))
+                bounds = CollisionBounds(tuple(value * factor[axis]
+                                               for axis, value in enumerate(bounds.center)),
+                                         tuple(value * factor[axis]
+                                               for axis, value in enumerate(bounds.half)))
                 polygon = [coordinate for x, z in collision_footprint(bounds, transform)
                            for coordinate in self._point(x, z)]
                 self.canvas.create_polygon(*polygon, fill="", outline=color, width=2,
@@ -485,14 +487,16 @@ class MapEditor(tk.Tk):
             model = self.map_models[source]
         profile = self.map_profiles.get(model.casefold())
         factor = self._model_scale(model)
-        if profile is None or factor == 1:
+        if profile is None or factor == (1, 1, 1):
             return profile
-        return ModelProfile(tuple(value * factor for value in profile.bounds),
-                            tuple((x * factor, z * factor) for x, z in profile.outline))
+        return ModelProfile(tuple(value * factor[index % 3]
+                                  for index, value in enumerate(profile.bounds)),
+                            tuple((x * factor[0], z * factor[2]) for x, z in profile.outline))
 
-    def _model_scale(self, model: str) -> float:
-        return next((factor for name, factor in self.project.get("model_scales", {}).items()
-                     if name.casefold() == model.casefold()), 1)
+    def _model_scale(self, model: str) -> tuple[float, float, float]:
+        from xmap_collision import scale_axes
+        return scale_axes(next((factor for name, factor in self.project.get("model_scales", {}).items()
+                                if name.casefold() == model.casefold()), 1))
 
     def _draw_footprints(self, width: int, height: int) -> None:
         removed = set(self.project.get("map_removed", []))
@@ -937,8 +941,10 @@ class MapEditor(tk.Tk):
             return None
         data = self.map_data
         factor = self._model_scale(model)
-        scaled_groups = tuple(tuple(CollisionBounds(tuple(value * factor for value in box.center),
-                                                     tuple(value * factor for value in box.half))
+        scaled_groups = tuple(tuple(CollisionBounds(tuple(value * factor[axis]
+                                                           for axis, value in enumerate(box.center)),
+                                                     tuple(value * factor[axis]
+                                                           for axis, value in enumerate(box.half)))
                                     for box in group) for group in groups)
         return CollisionMeshView(self, model, self._map_transform(index), scaled_groups,
                                  lambda group: model_collision_mesh(data, model, group), factor)
@@ -960,23 +966,30 @@ class MapEditor(tk.Tk):
             messagebox.showerror("Scale model", "This project's .xRes source changed.", parent=self)
             return
         count = sum(name.casefold() == model.casefold() for name in self.map_models)
-        factor = simpledialog.askfloat("Scale model", f"Scale every {model} instance in this map "
-                                       f"({count} originals, plus clones).\n"
-                                       "1 restores the original. Enter 0.25 to 4:",
-                                       initialvalue=self._model_scale(model),
-                                       minvalue=0.25, maxvalue=4, parent=self)
-        if factor is None:
+        current = self._model_scale(model)
+        answer = simpledialog.askstring("Scale model", f"Scale every {model} instance in this map "
+                                        f"({count} originals, plus clones).\n"
+                                        "Enter X Y Z factors (0.25 to 4 each). 1 1 1 restores the original:",
+                                        initialvalue=" ".join(f"{value:g}" for value in current), parent=self)
+        if answer is None:
+            return
+        try:
+            from xmap_collision import scale_axes
+            factor = scale_axes(tuple(float(value) for value in answer.replace(",", " ").split()))
+        except ValueError as error:
+            messagebox.showerror("Scale model", str(error), parent=self)
             return
         before = self._layout_snapshot()
         scales = self.project.setdefault("model_scales", {})
         key = next((name for name in scales if name.casefold() == model.casefold()), model)
-        if factor == 1:
+        if factor == (1, 1, 1):
             scales.pop(key, None)
         else:
-            scales[key] = factor
+            scales[key] = list(factor)
         self.project["res_sha256"] = self.resource_digest
         self._record_layout(before)
-        self.status_var.set(f"{model} scale set to {factor:g}× for every instance. Build mod to apply it.")
+        self.status_var.set(f"{model} scale set to X {factor[0]:g}×, Y {factor[1]:g}×, "
+                            f"Z {factor[2]:g}× for every instance. Build mod to apply it.")
         self.draw()
 
     def apply(self) -> None:
