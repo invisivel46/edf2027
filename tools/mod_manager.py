@@ -12,6 +12,14 @@ import shutil
 MOD_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 STAGED_SCRIPTS = "edf2027_mod_scripts"
 STAGE_MANIFEST = "edf2027.mods.txt"
+STAGE_MENU = "edf2027.menu.txt"
+MENU_SCRIPT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.cfg$")
+
+
+@dataclass(frozen=True)
+class MenuAction:
+    label: str
+    script: str
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,7 @@ class Mod:
     name: str
     version: str
     requires: tuple[str, ...]
+    menu_actions: tuple[MenuAction, ...] = ()
 
 
 def read_mod(root: Path) -> Mod:
@@ -38,7 +47,24 @@ def read_mod(root: Path) -> Mod:
     if not isinstance(requires, list) or any(not isinstance(item, str) or not MOD_ID.fullmatch(item)
                                              for item in requires):
         raise ValueError(f"{root}: requires must be a list of mod ids")
-    return Mod(root, mod_id, name, version, tuple(requires))
+    actions = data.get("menu_actions", [])
+    if not isinstance(actions, list) or len(actions) > 8:
+        raise ValueError(f"{root}: menu_actions must be a list of at most 8 actions")
+    menu_actions = []
+    for action in actions:
+        if not isinstance(action, dict):
+            raise ValueError(f"{root}: menu action must be an object")
+        label, script = action.get("label"), action.get("script")
+        if not isinstance(label, str) or not 1 <= len(label.encode("utf-8")) <= 64 or not label.strip() or \
+                any(ord(char) < 32 for char in label):
+            raise ValueError(f"{root}: menu action label must be 1..64 printable characters")
+        if not isinstance(script, str) or not MENU_SCRIPT.fullmatch(script):
+            raise ValueError(f"{root}: menu action script must be a .cfg filename")
+        path = root / "scripts" / "menu" / script
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{root}: menu action script is missing or linked: {script}")
+        menu_actions.append(MenuAction(label.strip(), script))
+    return Mod(root, mod_id, name, version, tuple(requires), tuple(menu_actions))
 
 
 def discover_mods(folder: Path) -> list[Mod]:
@@ -118,8 +144,8 @@ def _assets(mod: Mod) -> dict[str, tuple[Path, Path]]:
         if relative.name.casefold() == "default.xex":
             raise ValueError(f"{mod.id} cannot replace default.xex")
         key = relative.as_posix().casefold()
-        if key == STAGE_MANIFEST.casefold():
-            raise ValueError(f"{mod.id} cannot replace {STAGE_MANIFEST}")
+        if key in (STAGE_MANIFEST.casefold(), STAGE_MENU.casefold()):
+            raise ValueError(f"{mod.id} cannot replace {relative.name}")
         if relative.parts[0].casefold() == STAGED_SCRIPTS.casefold():
             raise ValueError(f"{mod.id} cannot replace {STAGED_SCRIPTS}")
         if key in result:
@@ -151,6 +177,8 @@ def stage_mods(game_root: Path, mods: list[Mod], output: Path) -> tuple[int, int
         raise ValueError("output must be outside the original game folder")
     if (game_root / STAGED_SCRIPTS).exists():
         raise ValueError(f"game root already contains reserved {STAGED_SCRIPTS}")
+    if (game_root / STAGE_MANIFEST).exists() or (game_root / STAGE_MENU).exists():
+        raise ValueError("game root already contains a reserved mod manifest")
     for mod in ordered:
         if output == mod.root or mod.root in output.parents or output in mod.root.parents:
             raise ValueError("output must be outside every mod folder")
@@ -197,11 +225,22 @@ def stage_mods(game_root: Path, mods: list[Mod], output: Path) -> tuple[int, int
         "EDF2027_MOD_STAGE_V1\n" +
         "".join(f"{mod.id}\t{one_line(mod.name)}\t{one_line(mod.version)}\n" for mod in ordered),
         encoding="utf-8")
-    if mission_scripts:
+    if mission_scripts or any(mod.menu_actions for mod in ordered):
         scripts_folder = output / STAGED_SCRIPTS
         scripts_folder.mkdir()
         for mod_id, path in mission_scripts:
             shutil.copy2(path, scripts_folder / f"{mod_id}.cfg")
+        lines = ["EDF2027_MOD_MENU_V1\n"]
+        menu_folder = scripts_folder / "menu"
+        for mod in ordered:
+            for index, action in enumerate(mod.menu_actions):
+                staged_name = f"{mod.id}__{index}.cfg"
+                menu_folder.mkdir(exist_ok=True)
+                shutil.copy2(mod.root / "scripts" / "menu" / action.script,
+                             menu_folder / staged_name)
+                lines.append(f"{mod.id}\t{action.label}\t{staged_name}\n")
+        if len(lines) > 1:
+            (output / STAGE_MENU).write_text("".join(lines), encoding="utf-8")
     return original_files, override_files, conflicts
 
 

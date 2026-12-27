@@ -61,6 +61,18 @@ def validate_project(data: dict) -> dict:
     script = data.get("script", "")
     if not isinstance(script, str):
         raise ValueError("Script must be text")
+    actions = data.get("menu_actions", [])
+    if not isinstance(actions, list) or len(actions) > 8:
+        raise ValueError("Menu actions must be a list of at most 8 buttons")
+    for index, action in enumerate(actions, 1):
+        if not isinstance(action, dict):
+            raise ValueError(f"Menu action {index} must be an object")
+        label, action_script = action.get("label"), action.get("script")
+        if not isinstance(label, str) or not 1 <= len(label.encode("utf-8")) <= 64 or not label.strip() or \
+                any(ord(char) < 32 for char in label):
+            raise ValueError(f"Menu action {index} needs a printable label of 1..64 characters")
+        if not isinstance(action_script, str) or not action_script.strip() or len(action_script) > 16384:
+            raise ValueError(f"Menu action {index} needs 1..16384 characters of script")
     changes = data.get("map_changes", {})
     if not isinstance(changes, dict):
         raise ValueError("Map changes must be an object")
@@ -287,9 +299,18 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
             script = working / "scripts" / "mission.cfg"
             script.parent.mkdir(parents=True, exist_ok=True)
             script.write_text(compile_script(project), encoding="utf-8")
+        for index, action in enumerate(project.get("menu_actions", [])):
+            script = working / "scripts" / "menu" / f"action{index}.cfg"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(f"requiremission {project['mission']}\n" +
+                              action["script"].rstrip() + "\n", encoding="utf-8")
         manifest = {"format": "edf2027-mod-v1", "id": mod_id,
                     "name": project["name"], "version": "1.0", "requires": [],
                     "target_mission": project["mission"]}
+        if project.get("menu_actions"):
+            manifest["menu_actions"] = [
+                {"label": action["label"], "script": f"action{index}.cfg"}
+                for index, action in enumerate(project["menu_actions"])]
         (working / "mod.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         if output.exists():
             raise ValueError("mod output folder already exists")
@@ -314,8 +335,12 @@ def _relative_asset(path: Path, root: Path) -> Path:
 
 
 def stage_assets(game_root: Path, mod_root: Path, output: Path) -> tuple[int, int]:
-    """Create an independent game tree with asset overrides."""
+    """Stage a mod pack, or a legacy asset-only folder, into a new game tree."""
     game_root, mod_root, output = (p.resolve() for p in (game_root, mod_root, output))
+    if (mod_root / "mod.json").is_file():
+        from mod_manager import read_mod, stage_mods
+        originals, overrides, _ = stage_mods(game_root, [read_mod(mod_root)], output)
+        return originals, overrides
     if not (game_root / "default.xex").is_file():
         raise ValueError("Game root must contain default.xex")
     if output.exists():

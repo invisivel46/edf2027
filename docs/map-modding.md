@@ -254,6 +254,10 @@ the literal SGSL output is larger than the retail compressed file.
 
 Map Lab can scale existing model and collision geometry along each axis. It does not
 yet move individual vertices, create new meshes, or add arbitrary object types.
+Use **Menu buttons** beside the scenario script to add up to eight named actions
+to the in-game F1 **Map Lab** page. Each action has its own console script and
+project Undo/Redo support. **Build mod** writes the scripts and menu entries;
+each action starts with a guard for the project's selected mission.
 
 ### Edit retail mission strings and bytecode
 
@@ -363,9 +367,10 @@ python tools/map_mod.py stage "E:/path/to/extracted" mod "E:/edf2027-stage-001"
 edf2027.exe --game_data_root="E:/edf2027-stage-001"
 ```
 
-`default.xex` cannot be overridden. Map Lab can make same-layout DDS replacements
-inside a map `.xRes`; its model members remain read-only. `.bvm` and `.xPath`
-remain opaque and need complete replacements made by a format-aware tool.
+`default.xex` cannot be overridden. Map Lab can make same-layout DDS replacements,
+scale static DXM model geometry and its matching SSC collision, and patch BVM
+strings and supported main-code instructions. `.xPath` still needs a complete
+replacement made by a format-aware tool.
 
 The `launch` subcommand stages and starts the game in one step:
 
@@ -409,6 +414,7 @@ mods/
     assets/Map01/Map01.xMap
     scripts/startup.cfg
     scripts/mission.cfg
+    scripts/menu/reinforcements.cfg
 ```
 
 Example `mod.json`:
@@ -419,7 +425,10 @@ Example `mod.json`:
   "id": "city-remix",
   "name": "City Remix",
   "version": "1.0",
-  "requires": []
+  "requires": [],
+  "menu_actions": [
+    {"label": "Call reinforcements", "script": "reinforcements.cfg"}
+  ]
 }
 ```
 
@@ -429,6 +438,11 @@ optional. The loader combines scripts in dependency order and marks the start
 of each pack, so a failed `requiremission` skips only that pack's script. Map Lab
 generates `mission.cfg` with a guard for the selected retail mission ID. If several mods
 replace the same asset, the later mod wins and the loader reports the conflict.
+Optional `menu_actions` point to `.cfg` files in `scripts/menu/`. The loader
+accepts up to eight buttons per pack and copies each script into the staged
+game folder. The F1 **Map Lab** page displays the active pack's buttons and
+runs the selected script in the current mission. Add a `requiremission` line
+when authoring a pack by hand; Map Lab adds it for projects it builds.
 The two-pack guard was checked in Mission 1: an `M301` pack stopped and the next
 `M202` pack ran (`out/native-bridge-run/binding-validation-20261227-030845-0c66227c/game.log`).
 The command line also includes required packs automatically from the mods folder.
@@ -441,6 +455,9 @@ It also copies each selected pack's `scripts/mission.cfg` into
 page offers **Run selected pack script** for those packs. This runs that pack's
 mission script again in the current mission; repeated spawn commands create
 additional waves. Staged map and texture assets still require a game restart.
+The loader writes button definitions to `edf2027.menu.txt` and their scripts
+to `edf2027_mod_scripts/menu/` in the staged game folder. The in-game page
+lists them under **Pack actions**.
 On that page, **Browse .cfg** opens a file picker for a Map Lab script export;
 **Run script and resume** starts it in the current mission. Map assets still
 load from the staged game folder at startup.

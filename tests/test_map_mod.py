@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from map_mod import build_project_mod, compile_script, stage_assets, validate_project
+from mod_manager import read_mod
 
 
 class MapModTests(unittest.TestCase):
@@ -69,6 +70,27 @@ class MapModTests(unittest.TestCase):
             script = (output / "scripts" / "mission.cfg").read_text(encoding="utf-8")
             self.assertIn("requiremission M202\nspawn ant", script)
             self.assertFalse((output / "scripts" / "startup.cfg").exists())
+
+    def test_map_pack_builds_in_game_menu_action(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = validate_project({"format": "edf2027-map-v1", "name": "City demo",
+                                        "mission": "M202", "spawns": [],
+                                        "menu_actions": [{"label": "More ants",
+                                                          "script": "spawn ant 5 30\nmark extra-wave"}]})
+            mod = build_project_mod(project, root / "city", "city")
+            self.assertEqual(len(read_mod(mod).menu_actions), 1)
+            action = mod / "scripts" / "menu" / "action0.cfg"
+            self.assertEqual(action.read_text(),
+                             "requiremission M202\nspawn ant 5 30\nmark extra-wave\n")
+            game = root / "game"
+            game.mkdir()
+            (game / "default.xex").write_bytes(b"xex")
+            stage_assets(game, mod, root / "stage")
+            self.assertIn("city\tMore ants\tcity__0.cfg",
+                          (root / "stage" / "edf2027.menu.txt").read_text())
+            self.assertEqual((root / "stage" / "edf2027_mod_scripts" / "menu" / "city__0.cfg").read_bytes(),
+                             action.read_bytes())
 
     def test_rejects_nonretail_mission_label(self):
         with self.assertRaises(ValueError):

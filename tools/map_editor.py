@@ -47,7 +47,7 @@ class MapEditor(tk.Tk):
         self.minsize(860, 550)
         self.configure(bg="#101923")
         self.project: dict = {"format": "edf2027-map-v1", "name": "New scenario",
-                              "mission": "M202", "spawns": [], "script": "",
+                              "mission": "M202", "spawns": [], "script": "", "menu_actions": [],
                               "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
         self.path: Path | None = None
         self.game_root: Path | None = None
@@ -282,6 +282,7 @@ class MapEditor(tk.Tk):
         ttk.Button(script_header, text="Preview", command=self.preview_script).pack(side="right")
         ttk.Button(script_header, text="Check", command=self.check_script).pack(side="right", padx=(0, 6))
         ttk.Button(script_header, text="Commands", command=self.open_script_commands).pack(side="right", padx=(0, 6))
+        ttk.Button(script_header, text="Menu buttons", command=self.open_menu_actions).pack(side="right", padx=(0, 6))
         self.script_text = tk.Text(side, width=36, height=8, bg="#172632", fg="#e4f1f2",
                                    insertbackground="#e4f1f2", wrap="none", undo=True)
         self.script_text.pack(fill="both", expand=True)
@@ -296,6 +297,7 @@ class MapEditor(tk.Tk):
 
     def _layout_snapshot(self) -> dict:
         return deepcopy({"spawns": self.project["spawns"],
+                         "menu_actions": self.project.get("menu_actions", []),
                          "map_changes": self.project.get("map_changes", {}),
                          "map_clones": self.project.get("map_clones", []),
                          "map_removed": self.project.get("map_removed", []),
@@ -308,6 +310,7 @@ class MapEditor(tk.Tk):
 
     def _restore_layout(self, snapshot: dict, action: str) -> None:
         self.project["spawns"] = snapshot["spawns"]
+        self.project["menu_actions"] = snapshot["menu_actions"]
         self.project["map_changes"] = snapshot["map_changes"]
         self.project["map_clones"] = snapshot["map_clones"]
         self.project["map_removed"] = snapshot["map_removed"]
@@ -800,6 +803,96 @@ class MapEditor(tk.Tk):
                                    else "M202")
         return ScriptCommandPalette(self, commands, self.insert_script_command)
 
+    def open_menu_actions(self) -> tk.Toplevel:
+        """Edit buttons shown in the game's F1 Map Lab section for this pack."""
+        window = tk.Toplevel(self)
+        window.title("Map Lab · in-game menu buttons")
+        window.geometry("630x480")
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Each button runs its script in the selected mission. "
+                  "Add up to eight buttons per pack.", wraplength=580).pack(anchor="w")
+        listing = tk.Listbox(frame, height=7, exportselection=False)
+        listing.pack(fill="x", pady=(10, 8))
+        label_var = tk.StringVar()
+        row = ttk.Frame(frame)
+        row.pack(fill="x")
+        ttk.Label(row, text="Button label").pack(side="left")
+        ttk.Entry(row, textvariable=label_var).pack(side="left", fill="x", expand=True, padx=(9, 0))
+        ttk.Label(frame, text="Console script").pack(anchor="w", pady=(10, 3))
+        script = tk.Text(frame, height=10, undo=True, wrap="none")
+        script.pack(fill="both", expand=True)
+        actions = self.project.setdefault("menu_actions", [])
+
+        def refresh(selected: int | None = None) -> None:
+            listing.delete(0, "end")
+            for index, action in enumerate(actions):
+                listing.insert("end", f"{index + 1}. {action['label']}")
+            if selected is not None:
+                listing.selection_set(selected)
+                listing.see(selected)
+
+        def select(_event: tk.Event | None = None) -> None:
+            chosen = listing.curselection()
+            if not chosen:
+                return
+            action = actions[chosen[0]]
+            label_var.set(action["label"])
+            script.delete("1.0", "end")
+            script.insert("1.0", action["script"])
+
+        def clear() -> None:
+            listing.selection_clear(0, "end")
+            label_var.set("")
+            script.delete("1.0", "end")
+            label_var.set("")
+
+        def save_action() -> None:
+            label = label_var.get().strip()
+            body = script.get("1.0", "end-1c")
+            if not label or len(label.encode("utf-8")) > 64 or any(ord(char) < 32 for char in label):
+                messagebox.showerror("Menu button", "Use a printable label of at most 64 UTF-8 bytes.",
+                                     parent=window)
+                return
+            if not body.strip() or len(body) > 16384:
+                messagebox.showerror("Menu button", "Enter a script of 1..16384 characters.", parent=window)
+                return
+            chosen = listing.curselection()
+            if not chosen and len(actions) >= 8:
+                messagebox.showerror("Menu button", "A pack can have up to eight buttons.", parent=window)
+                return
+            before = self._layout_snapshot()
+            index = chosen[0] if chosen else len(actions)
+            action = {"label": label, "script": body}
+            if chosen:
+                actions[index] = action
+            else:
+                actions.append(action)
+            self._record_layout(before)
+            refresh(index)
+            self.status_var.set(f"Saved in-game menu button: {label}. Build mod to use it.")
+
+        def delete_action() -> None:
+            chosen = listing.curselection()
+            if not chosen:
+                return
+            before = self._layout_snapshot()
+            del actions[chosen[0]]
+            self._record_layout(before)
+            refresh()
+            clear()
+            self.status_var.set("Removed in-game menu button.")
+
+        listing.bind("<<ListboxSelect>>", select)
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="New button", command=clear).pack(side="left")
+        ttk.Button(buttons, text="Save button", command=save_action).pack(side="left", padx=(7, 0))
+        ttk.Button(buttons, text="Delete selected", command=delete_action).pack(side="left", padx=(7, 0))
+        ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
+        refresh()
+        return window
+
     def insert_script_command(self, command: str) -> None:
         cursor = self.script_text.index("insert")
         before = self.script_text.get(f"{cursor} linestart", cursor)
@@ -1057,7 +1150,7 @@ class MapEditor(tk.Tk):
 
     def new(self) -> None:
         self.project = {"format": "edf2027-map-v1", "name": "New scenario",
-                        "mission": "M202", "spawns": [], "script": "",
+                        "mission": "M202", "spawns": [], "script": "", "menu_actions": [],
                         "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
         self.path = self.selected = None
         self.history.clear()

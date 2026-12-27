@@ -103,6 +103,7 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
                        c == '.' || c == '_' || c == '-';
               }) && ((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= '0' && id[0] <= '9'));
           if (safe_id) {
+            staged_mod_ids_.push_back(id);
             const auto script = staged_root / "edf2027_mod_scripts" / (id + ".cfg");
             std::error_code error;
             if (std::filesystem::is_regular_file(script, error))
@@ -110,6 +111,28 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
           }
           std::replace(line.begin(), line.end(), '\t', ' ');
           if (!line.empty()) staged_mods_.push_back(line);
+        }
+      }
+      std::ifstream menu(staged_root / "edf2027.menu.txt");
+      if (std::getline(menu, line) && line == "EDF2027_MOD_MENU_V1") {
+        while (std::getline(menu, line) && staged_menu_actions_.size() < 160) {
+          const auto first = line.find('\t');
+          const auto second = first == std::string::npos ? first : line.find('\t', first + 1);
+          if (first == std::string::npos || second == std::string::npos ||
+              line.find('\t', second + 1) != std::string::npos) continue;
+          const auto id = line.substr(0, first);
+          const auto label = line.substr(first + 1, second - first - 1);
+          const auto filename = line.substr(second + 1);
+          if (std::find(staged_mod_ids_.begin(), staged_mod_ids_.end(), id) == staged_mod_ids_.end() ||
+              label.empty() || label.size() > 64 ||
+              std::any_of(label.begin(), label.end(), [](unsigned char c) { return c < 32; }) ||
+              filename.size() != id.size() + 7 || filename.compare(0, id.size() + 2, id + "__") != 0 ||
+              filename[id.size() + 2] < '0' || filename[id.size() + 2] > '7' ||
+              filename.compare(id.size() + 3, 4, ".cfg") != 0) continue;
+          const auto script = staged_root / "edf2027_mod_scripts" / "menu" / filename;
+          std::error_code error;
+          if (std::filesystem::is_regular_file(script, error))
+            staged_menu_actions_.push_back({id, label, script});
         }
       }
     }
@@ -1386,6 +1409,27 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     ui::SectionHeading("Active mod packs", metrics_);
     if (staged_mods_.empty()) ImGui::TextDisabled("No staged mod manifest was found for this game data folder.");
     for (const auto& mod : staged_mods_) ImGui::BulletText("%s", mod.c_str());
+    if (!staged_menu_actions_.empty()) {
+      ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+      ui::SectionHeading("Pack actions", metrics_);
+      ImGui::TextWrapped("Actions supplied by the active map packs. Each runs its bundled script in the current mission.");
+      ImGui::BeginDisabled(!running);
+      for (int index = 0; index < static_cast<int>(staged_menu_actions_.size()); ++index) {
+        const auto& action = staged_menu_actions_[index];
+        ImGui::PushID(index);
+        if (ImGui::Button((action.mod_id + " · " + action.label).c_str(),
+                          ImVec2(-1, 42.0f * metrics_.scale))) {
+          if (console::Service::Get().ExecFile(action.script.string(), "map-menu-action")) {
+            ImGui::PopID();
+            ImGui::EndDisabled();
+            return true;
+          }
+          map_feedback_ = "Could not open the pack action script. Check the console log.";
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndDisabled();
+    }
     if (!staged_mission_scripts_.empty()) {
       map_mod_script_ = std::clamp(map_mod_script_, 0, static_cast<int>(staged_mission_scripts_.size()) - 1);
       ImGui::TextWrapped("Run one pack's mission script again. Repeating it may spawn another wave.");
@@ -1620,7 +1664,14 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   int map_wave_count_ = 8;
   float map_wave_distance_ = 35.0f;
   std::vector<std::string> staged_mods_;
+  std::vector<std::string> staged_mod_ids_;
   std::vector<std::pair<std::string, std::filesystem::path>> staged_mission_scripts_;
+  struct StagedMenuAction {
+    std::string mod_id;
+    std::string label;
+    std::filesystem::path script;
+  };
+  std::vector<StagedMenuAction> staged_menu_actions_;
   int map_mod_script_ = 0;
   std::string map_feedback_;
   settings::RevertCountdown revert_;

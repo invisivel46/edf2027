@@ -66,6 +66,33 @@ class ModManagerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cannot replace edf2027_mod_scripts"):
                 stage_mods(game, [read_mod(mod_root)], root / "output")
 
+    def test_pack_menu_actions_stage_named_scripts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game = root / "game"
+            game.mkdir()
+            (game / "default.xex").write_bytes(b"xex")
+            mod_root = root / "mod"
+            make_mod(mod_root, "city")
+            menu = mod_root / "scripts" / "menu"
+            menu.mkdir(parents=True)
+            (menu / "reinforcements.cfg").write_text("requiremission M202\nspawn ant 5 30\n")
+            data = json.loads((mod_root / "mod.json").read_text())
+            data["menu_actions"] = [{"label": "Call reinforcements", "script": "reinforcements.cfg"}]
+            (mod_root / "mod.json").write_text(json.dumps(data))
+            mod = read_mod(mod_root)
+            output = root / "staged"
+            stage_mods(game, [mod], output)
+            self.assertEqual((output / "edf2027.menu.txt").read_text(),
+                             "EDF2027_MOD_MENU_V1\ncity\tCall reinforcements\tcity__0.cfg\n")
+            self.assertEqual((output / "edf2027_mod_scripts" / "menu" / "city__0.cfg").read_text(),
+                             "requiremission M202\nspawn ant 5 30\n")
+            self.assertFalse((output / "edf2027_mod_scripts" / "city__0.cfg").exists())
+            data["menu_actions"][0]["script"] = "../outside.cfg"
+            (mod_root / "mod.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "script must be a .cfg filename"):
+                read_mod(mod_root)
+
     def test_missing_dependency_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
