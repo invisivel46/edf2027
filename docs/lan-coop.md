@@ -93,8 +93,7 @@ can reconnect using the same session token.
 ## Current limits
 
 - LAN video is JPEG at 15 FPS by default. Audio is uncompressed 48 kHz stereo
-  PCM; expect roughly 1.5 Mbit/s plus framing and network overhead. The audio
-  relay has a local synthetic test, but still needs a two-PC game playtest.
+  PCM; expect roughly 1.5 Mbit/s plus framing and network overhead.
 - The video, audio and input channels are not encrypted. Keep them on a trusted LAN;
   this build does not provide internet matchmaking or secure internet hosting.
 - A rebuilt executable was tested against extracted game assets on 2026-12-27.
@@ -112,5 +111,16 @@ can reconnect using the same session token.
   video client, delivered a JPEG frame, and stopped the server after game exit.
 - A local game run delivered 3,000 PCM frames through the authenticated audio
   relay; 1,551 contained nonzero samples. No host system audio was recorded.
+- A combined loopback run launched the staged City Ambush map through the LAN
+  host, connected authenticated video and audio clients, and sent remote player
+  2 input throughout Cooperative Play. Mission 1 reached split-screen gameplay
+  with two live player objects. The client received 4,431 JPEG frames and
+  56,048 PCM frames. The custom mission script spawned two ant waves and a
+  spider wave with zero creation failures before the 300-second test deadline.
+  Evidence is in `out/map-lab-runtime/lan-city-delayed/game.log` and
+  `out/map-lab-runtime/lan-city-delayed/snap-280.jpg` (local, ignored artifacts).
+  The final UFO wave was not reached before that deadline; it was verified in
+  a separate staged single-player run. A two-PC session with a physical guest
+  controller and the guest window still needs a playtest.
 - For map mods, both players view the host's game and its staged assets. The
   client does not need a second copy of the game for this prototype.
