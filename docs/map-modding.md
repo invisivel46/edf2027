@@ -116,8 +116,11 @@ BVM strings**. The browser opens the selected mission's `Mission.bvm`; you can
 also choose another `.bvm` file. Search its decoded string table, select a name,
 enter a replacement, and choose **Change selected**. Replacement text must encode
 to exactly the same number of CP932 bytes as the original. This preserves every
-bytecode and string offset. **Export patched BVM** writes a new compressed file
-without changing the extracted original. Place the export at, for example,
+bytecode and string offset. **Use in Map Lab mod** saves changes for the selected
+project mission; **Build mod** then packages them beside its map, texture, and
+scenario edits. Project undo and redo includes the queued BVM changes. You can
+also choose **Export patched BVM** to write a separate compressed file without
+changing the extracted original. Place that export at, for example,
 `mod/assets/Mission/M202/Mission.bvm` and stage the mod through the loader.
 Only use names or resources the game can resolve. This edits string references,
 not BVM instructions or control flow. The BVM header and string region follow

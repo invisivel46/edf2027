@@ -11,6 +11,7 @@ import shutil
 import sys
 
 from game_launch import launch_game
+from bvm import export_strings
 from xmap import export_patch
 from xres import export_texture_overrides
 
@@ -102,6 +103,26 @@ def validate_project(data: dict) -> dict:
             char not in "0123456789abcdef" for char in digest
         ):
             raise ValueError("Texture edits need the source .xRes SHA-256")
+    bvm_edits = data.get("bvm_edits", {})
+    if not isinstance(bvm_edits, dict) or len(bvm_edits) > 2:
+        raise ValueError("BVM edits must contain at most Mission.bvm and Before.bvm")
+    for filename, edit in bvm_edits.items():
+        if filename not in ("Mission.bvm", "Before.bvm") or not isinstance(edit, dict):
+            raise ValueError("BVM edits must name Mission.bvm or Before.bvm")
+        source = edit.get("source_path")
+        digest = edit.get("source_sha256")
+        replacements = edit.get("strings")
+        if not isinstance(source, str) or not source.strip() or Path(source).name != filename or \
+                Path(source).parent.name != data["mission"]:
+            raise ValueError(f"{filename} needs a source inside {data['mission']}")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"{filename} needs its source SHA-256")
+        if not isinstance(replacements, dict) or not 1 <= len(replacements) <= 1000 or any(
+            not isinstance(offset, str) or not offset.isdigit() or
+            not isinstance(value, str) or not value or "\0" in value
+            for offset, value in replacements.items()
+        ):
+            raise ValueError(f"{filename} needs offset-to-string replacements")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
         raise ValueError("Map source path must be text")
@@ -182,6 +203,12 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
         export_texture_overrides(source_res, destination,
                                  {name: Path(path) for name, path in textures.items()},
                                  project["res_sha256"])
+    for filename, edit in project.get("bvm_edits", {}).items():
+        source_bvm = Path(edit["source_path"])
+        destination = output / "assets" / "Mission" / project["mission"] / filename
+        export_strings(source_bvm, destination,
+                       {int(offset): value for offset, value in edit["strings"].items()},
+                       edit["source_sha256"])
     if project["spawns"] or project.get("script", "").strip():
         script = output / "scripts" / "mission.cfg"
         script.parent.mkdir(parents=True, exist_ok=True)

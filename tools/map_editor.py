@@ -31,7 +31,7 @@ class MapEditor(tk.Tk):
         self.configure(bg="#101923")
         self.project: dict = {"format": "edf2027-map-v1", "name": "New scenario",
                               "mission": "M202", "spawns": [], "script": "",
-                              "map_clones": [], "map_removed": []}
+                              "map_clones": [], "map_removed": [], "bvm_edits": {}}
         self.path: Path | None = None
         self.game_root: Path | None = None
         self.map_source: Path | None = None
@@ -218,7 +218,8 @@ class MapEditor(tk.Tk):
                          "map_changes": self.project.get("map_changes", {}),
                          "map_clones": self.project.get("map_clones", []),
                          "map_removed": self.project.get("map_removed", []),
-                         "texture_overrides": self.project.get("texture_overrides", {})})
+                         "texture_overrides": self.project.get("texture_overrides", {}),
+                         "bvm_edits": self.project.get("bvm_edits", {})})
 
     def _record_layout(self, before: dict) -> None:
         self.history.record(before, self._layout_snapshot())
@@ -229,6 +230,7 @@ class MapEditor(tk.Tk):
         self.project["map_clones"] = snapshot["map_clones"]
         self.project["map_removed"] = snapshot["map_removed"]
         self.project["texture_overrides"] = snapshot["texture_overrides"]
+        self.project["bvm_edits"] = snapshot["bvm_edits"]
         self.selected = self.map_selected = None
         self.map_selection.clear()
         self.refresh_tree()
@@ -656,7 +658,7 @@ class MapEditor(tk.Tk):
     def new(self) -> None:
         self.project = {"format": "edf2027-map-v1", "name": "New scenario",
                         "mission": "M202", "spawns": [], "script": "",
-                        "map_clones": [], "map_removed": []}
+                        "map_clones": [], "map_removed": [], "bvm_edits": {}}
         self.path = self.selected = None
         self.history.clear()
         self.drag_before = None
@@ -792,14 +794,16 @@ class MapEditor(tk.Tk):
             side="left")
         ttk.Button(file_actions, text="Edit mission BVM strings", command=self.open_bvm_editor).pack(
             side="left", padx=(8, 0))
+        ttk.Button(file_actions, text="Choose another BVM…",
+                   command=lambda: self.open_bvm_editor(choose=True)).pack(side="left", padx=(8, 0))
         self.status_var.set(f"Loaded game inventory from {root}")
 
-    def open_bvm_editor(self) -> None:
+    def open_bvm_editor(self, choose: bool = False) -> None:
         from bvm_editor import BvmEditor
 
         preferred = (self.game_root / "Mission" / self.mission_var.get() / "Mission.bvm"
                      if self.game_root else None)
-        if preferred is not None and preferred.is_file():
+        if not choose and preferred is not None and preferred.is_file():
             source = preferred
         else:
             chosen = filedialog.askopenfilename(title="Open retail mission BVM",
@@ -808,7 +812,28 @@ class MapEditor(tk.Tk):
                 return
             source = Path(chosen)
         try:
-            BvmEditor(self, source)
+            mission = self.mission_var.get().strip()
+            attach = source.parent.name == mission and source.name in ("Mission.bvm", "Before.bvm")
+            edit = self.project.get("bvm_edits", {}).get(source.name) if attach else None
+            if edit and hashlib.sha256(source.read_bytes()).hexdigest() != edit["source_sha256"]:
+                raise ValueError("This project's BVM edits belong to a different source file")
+
+            def save_to_project(path: Path, digest: str, replacements: dict[int, str]) -> None:
+                self._sync_project()
+                before = self._layout_snapshot()
+                edits = self.project.setdefault("bvm_edits", {})
+                if replacements:
+                    edits[path.name] = {"source_path": str(path.resolve()),
+                                        "source_sha256": digest,
+                                        "strings": {str(offset): value for offset, value in replacements.items()}}
+                else:
+                    edits.pop(path.name, None)
+                self._record_layout(before)
+                self.status_var.set(f"Saved {len(replacements)} {path.name} string edits to the Map Lab project.")
+
+            BvmEditor(self, source,
+                      {int(offset): value for offset, value in edit["strings"].items()} if edit else None,
+                      save_to_project if attach else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open BVM", str(error), parent=self)
 

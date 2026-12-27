@@ -6,19 +6,24 @@ import hashlib
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from typing import Callable
 
 from bvm import export_strings, replace_strings, strings
 from sgsl import decode
 
 
 class BvmEditor(tk.Toplevel):
-    def __init__(self, parent: tk.Misc, source: Path):
+    def __init__(self, parent: tk.Misc, source: Path,
+                 initial: dict[int, str] | None = None,
+                 on_save: Callable[[Path, str, dict[int, str]], None] | None = None):
         compressed = source.read_bytes()
         self.decoded = decode(compressed)
         self.entries = strings(self.decoded)
         self.source = source
         self.source_sha256 = hashlib.sha256(compressed).hexdigest()
-        self.replacements: dict[int, str] = {}
+        self.replacements: dict[int, str] = dict(initial or {})
+        replace_strings(self.decoded, self.replacements)
+        self.on_save = on_save
         super().__init__(parent)
         self.title(f"Map Lab BVM strings — {source.parent.name}/{source.name}")
         self.geometry("820x650")
@@ -53,6 +58,9 @@ class BvmEditor(tk.Toplevel):
         actions.pack(fill="x")
         ttk.Button(actions, text="Change selected", command=self.change).pack(side="left")
         ttk.Button(actions, text="Revert selected", command=self.revert).pack(side="left", padx=(7, 0))
+        if self.on_save is not None:
+            ttk.Button(actions, text="Use in Map Lab mod", command=self.save_to_project).pack(
+                side="left", padx=(7, 0))
         ttk.Button(actions, text="Export patched BVM", command=self.export).pack(side="right")
         self.names.bind("<<ListboxSelect>>", self.show)
         self.filter_var.trace_add("write", lambda *_: self.refresh())
@@ -107,6 +115,11 @@ class BvmEditor(tk.Toplevel):
         if item is not None:
             self.replacements.pop(item.offset, None)
             self.refresh(item.offset)
+
+    def save_to_project(self) -> None:
+        self.on_save(self.source, self.source_sha256, dict(self.replacements))
+        messagebox.showinfo("Map Lab project", "BVM changes added to this Map Lab project. "
+                            "Use Build mod to package them.", parent=self)
 
     def export(self) -> None:
         if not self.replacements:
