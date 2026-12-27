@@ -1403,8 +1403,8 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     const std::string mission = edf::MissionLabel(console::CurrentMissionId());
     const bool running = !hooks_.game_running || hooks_.game_running();
     ImGui::TextDisabled("Last loaded mission: %s", mission.c_str());
-    ImGui::TextWrapped("Staged map assets load when the game starts. Use the desktop Map Lab to edit the city, "
-                       "then launch EDF2027 through the mod loader.");
+    ImGui::TextWrapped("Press F3 during a mission for 3D placement in the rendered city. "
+                       "Use the desktop Map Lab for map asset edits and launch it through the mod loader.");
     ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
     ui::SectionHeading("Active mod packs", metrics_);
     if (staged_mods_.empty()) ImGui::TextDisabled("No staged mod manifest was found for this game data folder.");

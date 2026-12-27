@@ -38,6 +38,9 @@ struct PPCContext;
 
 namespace edf::console {
 
+// User-writable draft used by the in-game 3D placement overlay. Set once during app setup.
+void SetMapLabDraftPath(std::string path);
+
 // Where a command is running, for handlers (Invocation::host()).
 struct Runner;
 struct EngineFrame {

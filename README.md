@@ -76,6 +76,7 @@ over this one. Saves are not imported automatically.
 | Key | |
 |---|---|
 | **F1** (pad: Back + Start) | Settings menu. Pauses the game; most settings apply live. |
+| **F3** | Open the in-game Map Lab 3D placement panel during a mission. |
 | **F2** | Performance overlay |
 | **`** | Console ([docs/console.md](docs/console.md)) |
 | **F4** / **F3** / **F9** | ReXGlue settings / debug overlay / log console |

@@ -1,5 +1,23 @@
 # Map Lab and mod staging
 
+## In-game 3D placement
+
+Start a mission and press **F3**. The small Map Lab panel sits over the city's
+actual game-rendered geometry, materials, shaders, and lighting. Choose a disc
+object, set its distance, and press **Place in 3D view**. The game projects that
+distance along the camera heading, finds the ground there, and places the object.
+Press F3 again to move through the mission, then reopen it for another placement.
+The panel shows the result of each placement.
+
+Successful placements are appended as `place` commands to
+`map-lab-placements.cfg` in EDF2027's user data folder. In the desktop Map Lab,
+press **Import 3D** beside the script editor and select that file, then save and
+build the project. Imported objects become scenario placements when the mod is
+run. This first 3D workflow places `rock`, `tank`, `soldier`, `helicopter`, and
+`bike`; existing `.xMap` geometry is still edited in the desktop Map Lab and
+requires a game restart to preview. The F3 panel does not yet select or drag
+existing map geometry.
+
 `Map Lab` edits **scenario placements** and existing `.xMap` object positions.
 It saves a JSON project and compiles spawn waves to EDF2027's existing console
 script format. The canvas uses game X/Z coordinates; Y, count, type, delay, and wave spacing

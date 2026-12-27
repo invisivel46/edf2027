@@ -23,6 +23,7 @@
 #include "lan_audio_system.h"
 #endif
 #include "pause_menu.h"
+#include "map_lab_3d_overlay.h"
 #include "perf_overlay.h"
 #include "scripted_input.h"
 #include "settings_dialog.h"
@@ -363,6 +364,11 @@ class Edf2017App : public rex::ReXApp {
     new edf::ShaderPrepOverlay(drawer, [this] { return PhysicalHeight(); });
 #endif
     rex::ui::RegisterBind("bind_edf_settings", "F1", "EDF2027 settings", [this]() { ToggleSettings(); });
+    const auto map_draft = user_data_root_ / "map-lab-placements.cfg";
+    edf::console::SetMapLabDraftPath(map_draft.string());
+    map_lab_3d_ = new edf::MapLab3DOverlay(drawer, map_draft);
+    drawer->AddDialog(map_lab_3d_);
+    rex::ui::RegisterBind("bind_edf_map_lab_3d", "F3", "Map Lab 3D placement", [this]() { ToggleMapLab3D(); });
     rex::ui::RegisterBind("bind_edf_fps", "F2", "Toggle performance overlay", []() {
       rex::cvar::SetFlagByName("edf_show_fps", REXCVAR_GET(edf_show_fps) ? "false" : "true");
     });
@@ -387,6 +393,7 @@ class Edf2017App : public rex::ReXApp {
     }
     if (event.virtual_key() == rex::ui::VirtualKey::kEscape) {
       event.set_handled(true);
+      if (map_lab_3d_ && map_lab_3d_->open()) { ToggleMapLab3D(); return; }
       // The console closes first (it never quits the game).
       if (auto* console = edf::console::ConsoleDialog::Current(); console && console->open()) {
         console->SetOpen(false);
@@ -408,6 +415,7 @@ class Edf2017App : public rex::ReXApp {
   }
 
   void OnShutdown() override {
+    if (map_lab_3d_ && map_lab_3d_->open()) ToggleMapLab3D();
     ReleasePause();
     edf::StopKernelTickTimer();  // while the runtime and guest memory are still up
 #if defined(_WIN32)
@@ -449,6 +457,7 @@ class Edf2017App : public rex::ReXApp {
   }
   void SaveConfig() { edf::SaveUserConfig(config_path_); }
   void ToggleSettings() {
+    if (map_lab_3d_ && map_lab_3d_->open()) ToggleMapLab3D();
     if (auto* cur = edf::SettingsDialog::Current()) {
       cur->Dismiss();
       return;
@@ -457,6 +466,7 @@ class Edf2017App : public rex::ReXApp {
   }
   void OpenSettings(bool by_pad = false) {
     if (edf::SettingsDialog::Current() || !imgui_drawer()) return;
+    if (map_lab_3d_ && map_lab_3d_->open()) ToggleMapLab3D();
     // One owner of the input gate at a time: the menu replaces the console.
     if (auto* console = edf::console::ConsoleDialog::Current(); console && console->open()) console->SetOpen(false);
     BeginPause();
@@ -496,6 +506,25 @@ class Edf2017App : public rex::ReXApp {
   }
 
   // ---- Console (console/console_dialog.h, docs/console.md) ------------------------------
+  void ToggleMapLab3D() {
+    if (!map_lab_3d_) return;
+    if (map_lab_3d_->open()) {
+      map_lab_3d_->SetOpen(false);
+      edf::menu::CloseGate();
+      if (window()) window()->SetCursorVisibility(cursor_before_map_lab_);
+      return;
+    }
+    if (edf::SettingsDialog::Current()) return;
+    if (auto* console = edf::console::ConsoleDialog::Current(); console && console->open()) console->SetOpen(false);
+    edf::menu::OpenGate();
+    NativeKbmDriver::ReleaseForMenu();
+    if (window()) {
+      cursor_before_map_lab_ = window()->GetCursorVisibility();
+      window()->SetCursorVisibility(rex::ui::Window::CursorVisibility::kVisible);
+    }
+    map_lab_3d_->SetOpen(true);
+  }
+
   // The console takes the backtick key. The SDK's own log console defaulted to it too; it
   // moves to F9 unless the player bound it elsewhere.
   void CreateConsole(rex::ui::ImGuiDrawer* drawer) {
@@ -634,6 +663,8 @@ class Edf2017App : public rex::ReXApp {
   }
 
   std::filesystem::path config_path_;
+  edf::MapLab3DOverlay* map_lab_3d_ = nullptr;
+  rex::ui::Window::CursorVisibility cursor_before_map_lab_ = rex::ui::Window::CursorVisibility::kVisible;
   std::filesystem::path user_data_root_;
   std::function<void()> pending_resume_;
   bool booted_ = false;  // the runtime is up (OnPostSetup); before it, --settings has nothing to pause

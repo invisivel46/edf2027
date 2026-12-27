@@ -47,6 +47,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <numbers>
 #include <random>
@@ -75,6 +77,10 @@ REX_EXTERN(sub_820B3818);  // map artifact: destroy children (MB_Destp)
 REX_EXTERN(sub_8210FF78);  // ordinary explosion effect
 
 namespace edf::console {
+namespace {
+std::string& MapLabDraftPath() { static std::string path; return path; }
+}
+void SetMapLabDraftPath(std::string path) { MapLabDraftPath() = std::move(path); }
 namespace {
 // ---- Guest addresses -------------------------------------------------------------------
 constexpr uint32_t kCorePointer = 0x8257C030;        // clCore*
@@ -792,6 +798,61 @@ void RegisterGameCommands(Registry& r) {
                                           Fmt("place %s: %s at tick %llu", chosen.name,
                                               object ? "created" : "failed",
                                               static_cast<unsigned long long>(frame.tick)));
+                     return true;
+                   }});
+         }});
+  r.Add({.name = "placeview", .usage = "placeview <asset> [distance]",
+         .help = "Place a disc object on the ground ahead of the camera and append it to the Map Lab draft",
+         .args = {{.name = "asset", .type = ArgType::Choice, .choices = PlaceNames},
+                  {.name = "distance", .type = ArgType::Float, .optional = true, .min = 2, .max = 500}},
+         .flags = kEngine | kCheat | kMission,
+         .handler = [](Invocation& in) {
+           const SpawnType* type = FindPlaceType(in.str(0));
+           if (!type) { in.Error("placeview: unknown disc object"); return; }
+           const auto& ctx = *static_cast<ExecContext*>(in.host());
+           const GuestMemory m(ctx.frame->base);
+           const uint32_t camera = FindCamera(m);
+           if (!GuestMemory::Heap(camera, 480)) { in.Error("placeview: camera unavailable"); return; }
+           const float cx = m.F32(camera + 464), cy = m.F32(camera + 468), cz = m.F32(camera + 472);
+           const float fx = m.F32(camera + 448), fz = m.F32(camera + 456);
+           const float length = std::hypot(fx, fz);
+           if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(cz) ||
+               !std::isfinite(length) || length < 0.01f) {
+             in.Error("placeview: camera transform unavailable"); return;
+           }
+           const float distance = in.has(1) ? float(in.number(1)) : 15.0f;
+           const float x = cx + fx / length * distance, z = cz + fz / length * distance;
+           const float yaw = std::atan2(fx, fz);
+           const SpawnType chosen = *type;
+           AddJob({std::string("placeview ") + chosen.name, [=](GuestCalls& g, EngineFrame& frame) {
+                     const GuestMemory mem(frame.base);
+                     if (!GameInMission(frame) || !EngineIdle(mem)) return true;
+                     bool hit = false;
+                     const float y = GroundY(g, x, cy, z, &hit);
+                     if (!hit) {
+                       Service::Get().Print(Severity::kWarn, "placeview: no ground at target; nothing placed");
+                       return true;
+                     }
+                     const uint32_t object = CreateObject(g, chosen, x, y, z, yaw, true);
+                     if (!object) {
+                       Service::Get().Print(Severity::kWarn, "placeview: game could not create object");
+                       return true;
+                     }
+                     Spawned().insert(object);
+                     const std::filesystem::path draft_path(MapLabDraftPath());
+                     std::error_code directory_error;
+                     if (!draft_path.empty())
+                       std::filesystem::create_directories(draft_path.parent_path(), directory_error);
+                     std::ofstream draft;
+                     if (!draft_path.empty() && !directory_error) draft.open(draft_path, std::ios::app);
+                     if (draft) {
+                       draft << "place " << chosen.name << ' ' << x << ' ' << y << ' ' << z << ' '
+                             << yaw * 180.0f / std::numbers::pi_v<float> << '\n';
+                       draft.flush();
+                     }
+                     Service::Get().Print(draft ? Severity::kOk : Severity::kWarn,
+                                          Fmt("placeview %s: %.2f %.2f %.2f (%s)", chosen.name, x, y, z,
+                                              draft ? "saved to Map Lab draft" : "placed but could not save draft"));
                      return true;
                    }});
          }});

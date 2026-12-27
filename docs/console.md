@@ -99,6 +99,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 |---|---|---|
 | `spawn <type\|list> [count] [distance \| x y z [spacing]]` | engine, cheat | create enemies (below) |
 | `place <asset> <x> <y> <z> [yaw]` | engine, mission, cheat | create one disc object at fixed coordinates; yaw is degrees |
+| `placeview <asset> [distance]` | engine, mission, cheat | place ahead of the camera on the ground and save a Map Lab draft command |
 | `killall [type\|class\|all\|spawned] [remove]` | engine, mission, cheat | kill invaders |
 | `god [on\|off]` | engine, cheat | player invulnerable, kept at full health |
 | `ammo [on\|off\|refill]` | engine, cheat | magazines kept full, or refilled once |

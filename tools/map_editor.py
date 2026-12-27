@@ -304,6 +304,7 @@ class MapEditor(tk.Tk):
         ttk.Button(script_header, text="Check", command=self.check_script).pack(side="right", padx=(0, 6))
         ttk.Button(script_header, text="Commands", command=self.open_script_commands).pack(side="right", padx=(0, 6))
         ttk.Button(script_header, text="Menu buttons", command=self.open_menu_actions).pack(side="right", padx=(0, 6))
+        ttk.Button(script_header, text="Import 3D", command=self.import_3d_placements).pack(side="right", padx=(0, 6))
         self.script_text = tk.Text(side, width=36, height=8, bg="#172632", fg="#e4f1f2",
                                    insertbackground="#e4f1f2", wrap="none", undo=True)
         self.script_text.pack(fill="both", expand=True)
@@ -1042,6 +1043,43 @@ class MapEditor(tk.Tk):
             self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n"
                                   f"spawn {enemy} {count} {x:g} {y:g} {z:g}{spread}\n")
             self.status_var.set(f"Added a {count} × {enemy} wave when a player enters the area.")
+        self.draw()
+
+    def import_3d_placements(self) -> None:
+        """Bring in the exact commands recorded by the live, game-rendered placement view."""
+        chosen = filedialog.askopenfilename(
+            title="Import in-game 3D placements", initialfile="map-lab-placements.cfg",
+            filetypes=[("EDF2027 script", "*.cfg"), ("All files", "*.*")], parent=self)
+        if not chosen:
+            return
+        try:
+            lines = Path(chosen).read_text(encoding="utf-8").splitlines()
+        except OSError as error:
+            messagebox.showerror("Import 3D placements", str(error), parent=self)
+            return
+        accepted = []
+        for line in lines:
+            fields = line.split()
+            if len(fields) != 6 or fields[0] != "place" or fields[1] not in {
+                    "rock", "tank", "soldier", "helicopter", "bike"}:
+                messagebox.showerror("Import 3D placements", f"Unexpected line: {line[:120]}", parent=self)
+                return
+            try:
+                coordinates = [float(value) for value in fields[2:]]
+            except ValueError:
+                messagebox.showerror("Import 3D placements", f"Invalid position: {line[:120]}", parent=self)
+                return
+            if not all(math.isfinite(value) for value in coordinates):
+                messagebox.showerror("Import 3D placements", f"Invalid position: {line[:120]}", parent=self)
+                return
+            accepted.append(line)
+        if not accepted:
+            messagebox.showinfo("Import 3D placements", "The draft has no placements yet.", parent=self)
+            return
+        current = self.script_text.get("1.0", "end-1c")
+        self.script_text.insert("end", ("\n" if current and not current.endswith("\n") else "") +
+                                "\n".join(accepted) + "\n")
+        self.status_var.set(f"Imported {len(accepted)} game-rendered placements. Save the project to keep them.")
         self.draw()
 
     def insert_object(self) -> None:
