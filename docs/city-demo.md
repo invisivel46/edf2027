@@ -1,7 +1,8 @@
 # City Ambush demo
 
 This demo clears four small Map01 street props at the first wave's intersection,
-adds four timed enemy waves,
+adds four timed enemy waves and a red-ant trap triggered when the player enters
+the cleared intersection,
 and places a tank and allied soldier after the waves
 for Mission 1 (`M202`). It uses the extracted game's own map assets and writes all
 outputs to new folders. The original extraction is left intact.
@@ -25,6 +26,10 @@ The generator locates a tree, streetlight, road sign, and bicycle by model and
 position near the first wave, then removes those four unlinked props from the
 map override. It reports a clear error if the supplied Map01 has a different
 layout.
+The red-ant trap is a structured Map Lab zone wave with a 35-unit radius. It
+arms when Mission 1 starts, while the four timed waves continue normally.
+Its trigger is packaged and script-checked; reaching that intersection in a
+manual game session still needs a playtest.
 
 In the game, F1 opens the custom menu. Its **Map Lab** page lists staged packs,
 accepts a scenario `.cfg` path, and offers quick ant, spider, and UFO waves.
@@ -35,7 +40,7 @@ the menu.
 The script and wave buttons become available after the game boots. A staged
 map is chosen before launch; the menu cannot hot-swap an `.xMap` mid-mission.
 
-The current City Ambush map and script were staged together and run in Mission
+The original four timed City Ambush waves and map were staged together and run in Mission
 1 on 2026-12-27. The exported Map01 decoded with 11,467 instances instead of
 11,471. All four waves created 22 enemies with zero spawn failures; the tank
 and soldier placements succeeded, and the game reached

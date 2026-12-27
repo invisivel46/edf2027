@@ -98,17 +98,20 @@ class WaveTimeline(tk.Toplevel):
             color = next((value for name, value in colors.items()
                           if wave["type"].startswith(name)), "#f4d87a")
             tag = f"wave_{index}"
+            area = "trigger_radius" in wave
             canvas.create_line(0, y + ROW_HEIGHT / 2, full_width, y + ROW_HEIGHT / 2, fill="#223744")
             canvas.create_text(12, y, anchor="w", text=f"#{index + 1}  {wave['type']} ×{wave['count']}",
                                fill="#dce8ee", tags=(f"select_{index}",))
             canvas.create_oval(x - 9, y - 9, x + 9, y + 9, fill=color,
                                outline="#ffffff" if index == self.selected else "#101d29",
-                               width=2, tags=(tag,))
-            condition = (f" · wait until ≤{wave.get('clear_max_remaining', 0)} invaders"
+                               width=2, tags=(f"select_{index}",) if area else (tag,))
+            condition = (f" · area radius {wave['trigger_radius']:g}"
+                         if area else f" · wait until ≤{wave.get('clear_max_remaining', 0)} invaders"
                          if wave.get("wait_clear", False) else "")
+            timing = "Area" if area else f"{wave.get('delay', 0):g}s"
             canvas.create_text(x + 15, y, anchor="w",
-                               text=f"{wave.get('delay', 0):g}s · {wave['type']} ×{wave['count']}{condition}",
-                               fill="#dce8ee", tags=(tag,))
+                               text=f"{timing} · {wave['type']} ×{wave['count']}{condition}",
+                               fill="#dce8ee", tags=(f"select_{index}",) if area else (tag,))
 
     def _down(self, event: tk.Event) -> None:
         for tag in self.canvas.gettags("current"):

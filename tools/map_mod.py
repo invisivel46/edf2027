@@ -49,6 +49,12 @@ def validate_project(data: dict) -> dict:
         delay = item.get("delay", 0)
         if type(delay) not in (int, float) or not 0 <= delay <= 3600:
             raise ValueError(f"Spawn {i}: delay must be 0..3600 seconds")
+        if "trigger_radius" in item:
+            radius = item["trigger_radius"]
+            if type(radius) not in (int, float) or not 0.1 <= radius <= 100000:
+                raise ValueError(f"Spawn {i}: trigger radius must be 0.1..100000")
+            if delay != 0 or item.get("wait_clear", False):
+                raise ValueError(f"Spawn {i}: area waves cannot also use a delay or wait_clear")
         if "wait_clear" in item and type(item["wait_clear"]) is not bool:
             raise ValueError(f"Spawn {i}: wait_clear must be true or false")
         if item.get("wait_clear", False):
@@ -212,8 +218,14 @@ def compile_script(project: dict) -> str:
         "waitmission 0 2s",
         "requiremission " + project["mission"],
     ]
+    for item in project["spawns"]:
+        if "trigger_radius" in item:
+            lines.append(f"whennear {item['x']:g} {item['z']:g} {item['trigger_radius']:g} "
+                         f"spawn {item['type']} {item['count']} "
+                         f"{item['x']:g} {item['y']:g} {item['z']:g}")
     elapsed = 0.0
-    for item in sorted(project["spawns"], key=lambda entry: entry.get("delay", 0)):
+    for item in sorted((wave for wave in project["spawns"] if "trigger_radius" not in wave),
+                       key=lambda entry: entry.get("delay", 0)):
         delay = float(item.get("delay", 0))
         if delay > elapsed:
             lines.append(f"wait {delay - elapsed:g}s")

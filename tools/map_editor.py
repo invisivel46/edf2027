@@ -96,6 +96,8 @@ class MapEditor(tk.Tk):
         self.y_var = tk.StringVar(value="0")
         self.z_var = tk.StringVar(value="0")
         self.delay_var = tk.StringVar(value="0")
+        self.area_trigger_var = tk.BooleanVar(value=False)
+        self.trigger_radius_var = tk.StringVar(value="30")
         self.wait_clear_var = tk.BooleanVar(value=False)
         self.clear_max_var = tk.StringVar(value="0")
         self.clear_timeout_var = tk.StringVar(value="0")
@@ -256,15 +258,24 @@ class MapEditor(tk.Tk):
             else:
                 widget = ttk.Entry(fields, textvariable=var, width=14)
             widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+            if label == "Delay (s)":
+                self.delay_entry = widget
         fields.columnconfigure(1, weight=1)
-        ttk.Checkbutton(fields, text="Wait for invaders before wave",
-                        variable=self.wait_clear_var).grid(row=9, column=0, columnspan=2,
-                                                           sticky="w", pady=(8, 3))
+        self.wait_clear_check = ttk.Checkbutton(fields, text="Wait for invaders before wave",
+                                                variable=self.wait_clear_var)
+        self.wait_clear_check.grid(row=9, column=0, columnspan=2, sticky="w", pady=(8, 3))
         for row, label, variable in ((10, "Max remaining", self.clear_max_var),
                                      (11, "Timeout (s; 0 = none)", self.clear_timeout_var)):
             ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w", pady=3)
             ttk.Entry(fields, textvariable=variable, width=14).grid(
                 row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+        ttk.Checkbutton(fields, text="Trigger this wave near player",
+                        variable=self.area_trigger_var).grid(row=12, column=0, columnspan=2,
+                                                            sticky="w", pady=(8, 3))
+        ttk.Label(fields, text="Area radius").grid(row=13, column=0, sticky="w", pady=3)
+        ttk.Entry(fields, textvariable=self.trigger_radius_var, width=14).grid(
+            row=13, column=1, sticky="ew", padx=(8, 0), pady=3)
+        self.area_trigger_var.trace_add("write", lambda *_: self._update_area_controls())
         actions = ttk.Frame(side)
         actions.pack(fill="x")
         ttk.Button(actions, text="Add", command=self.add).pack(side="left", padx=(0, 5))
@@ -276,7 +287,7 @@ class MapEditor(tk.Tk):
         ttk.Button(script_actions, text="Area wave", command=self.insert_area_wave).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Place object", command=self.insert_object).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Wave timeline", command=self.open_wave_timeline).pack(side="left", padx=(5, 0))
-        ttk.Button(side, text="Independent area wave",
+        ttk.Button(side, text="Insert script area wave",
                    command=lambda: self.insert_area_wave(independent=True)).pack(anchor="w", pady=(4, 0))
         script_header = ttk.Frame(side)
         script_header.pack(fill="x", pady=(18, 5))
@@ -438,6 +449,9 @@ class MapEditor(tk.Tk):
         for i, spawn in enumerate(self.project["spawns"]):
             x, y = self._point(spawn["x"], spawn["z"])
             color = next((v for k, v in palette.items() if spawn["type"].startswith(k)), "#f4d87a")
+            if "trigger_radius" in spawn:
+                r = spawn["trigger_radius"] * self.scale
+                c.create_oval(x-r, y-r, x+r, y+r, outline="#ffbd69", width=2, dash=(5, 3))
             radius = 11 if i == self.selected else 8
             c.create_oval(x-radius, y-radius, x+radius, y+radius, fill=color,
                           outline="#ffffff" if i == self.selected else "#101d29", width=2)
@@ -738,9 +752,18 @@ class MapEditor(tk.Tk):
         self.tree.delete(*self.tree.get_children())
         for i, s in enumerate(self.project["spawns"]):
             self.tree.insert("", "end", iid=str(i), values=(s["type"], s["count"],
-                             f"{s.get('delay', 0):g}s", f"{s['x']:g}, {s['z']:g}"))
+                             "Zone" if "trigger_radius" in s else f"{s.get('delay', 0):g}s",
+                             f"{s['x']:g}, {s['z']:g}"))
         if self.selected is not None and self.selected < len(self.project["spawns"]):
             self.tree.selection_set(str(self.selected))
+
+    def _update_area_controls(self) -> None:
+        enabled = self.area_trigger_var.get()
+        if enabled:
+            self.delay_var.set("0")
+            self.wait_clear_var.set(False)
+        self.delay_entry.configure(state="disabled" if enabled else "normal")
+        self.wait_clear_check.configure(state="disabled" if enabled else "normal")
 
     def select(self, index: int) -> None:
         self.selected = index
@@ -752,6 +775,8 @@ class MapEditor(tk.Tk):
         self.wait_clear_var.set(s.get("wait_clear", False))
         self.clear_max_var.set(str(s.get("clear_max_remaining", 0)))
         self.clear_timeout_var.set(str(s.get("clear_timeout", 0)))
+        self.trigger_radius_var.set(str(s.get("trigger_radius", 30)))
+        self.area_trigger_var.set("trigger_radius" in s)
         if self.tree.exists(str(index)) and self.tree.selection() != (str(index),):
             self.tree.selection_set(str(index))
         self.draw()
@@ -766,12 +791,19 @@ class MapEditor(tk.Tk):
             item = {"type": self.type_var.get(), "count": int(self.count_var.get()),
                     "x": float(self.x_var.get()), "y": float(self.y_var.get()),
                     "z": float(self.z_var.get()), "delay": float(self.delay_var.get())}
-            if self.wait_clear_var.get():
+            if self.area_trigger_var.get():
+                radius = float(self.trigger_radius_var.get())
+                if not math.isfinite(radius) or not 0.1 <= radius <= 100000:
+                    raise ValueError("Area radius must be 0.1..100000")
+                item["delay"] = 0
+                item["trigger_radius"] = radius
+            elif self.wait_clear_var.get():
                 item.update(wait_clear=True, clear_max_remaining=int(self.clear_max_var.get()),
                             clear_timeout=float(self.clear_timeout_var.get()))
             return item
-        except ValueError:
-            messagebox.showerror("Invalid placement", "Count, coordinates, and clear-wave values must be numbers.")
+        except ValueError as error:
+            messagebox.showerror("Invalid placement", str(error) if str(error).startswith("Area radius") else
+                                 "Count, coordinates, and clear-wave values must be numbers.")
             return None
 
     def add(self) -> None:
@@ -1205,6 +1237,7 @@ class MapEditor(tk.Tk):
         self.mode_var.set("Scenario")
         self.name_var.set(self.project["name"]); self.mission_var.set("M202")
         self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
+        self.area_trigger_var.set(False); self.trigger_radius_var.set("30")
         self.script_text.delete("1.0", "end")
         self.refresh_tree(); self.fit()
 
@@ -1239,6 +1272,7 @@ class MapEditor(tk.Tk):
         self.mode_var.set("Scenario")
         self.name_var.set(project["name"]); self.mission_var.set(project["mission"])
         self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
+        self.area_trigger_var.set(False); self.trigger_radius_var.set("30")
         self.script_text.delete("1.0", "end")
         self.script_text.insert("1.0", project.get("script", ""))
         self.refresh_tree(); self.fit()
@@ -1303,6 +1337,8 @@ class MapEditor(tk.Tk):
     def retime_wave(self, index: int, delay: float) -> None:
         if not 0 <= index < len(self.project["spawns"]) or not 0 <= delay <= 3600:
             raise ValueError("Invalid wave or delay")
+        if "trigger_radius" in self.project["spawns"][index]:
+            raise ValueError("Area waves run on player entry and cannot be retimed")
         before = self._layout_snapshot()
         self.project["spawns"][index]["delay"] = delay
         self._record_layout(before)

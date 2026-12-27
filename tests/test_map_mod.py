@@ -38,6 +38,25 @@ class MapModTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clear_max_remaining"):
             validate_project(project)
 
+    def test_area_waves_arm_before_timed_waves_without_blocking_them(self):
+        project = validate_project({
+            "format": "edf2027-map-v1", "name": "Crossroads", "mission": "M202",
+            "spawns": [
+                {"type": "ant", "count": 2, "x": 340, "y": 0, "z": -150, "delay": 5},
+                {"type": "spider", "count": 3, "x": 456, "y": 0, "z": -124,
+                 "delay": 0, "trigger_radius": 50},
+            ]})
+        script = compile_script(project)
+        self.assertLess(script.index("whennear 456 -124 50 spawn spider 3 456 0 -124"),
+                        script.index("wait 5s\nspawn ant 2 340 0 -150"))
+        project["spawns"][1]["delay"] = 1
+        with self.assertRaisesRegex(ValueError, "cannot also use a delay"):
+            validate_project(project)
+        project["spawns"][1]["delay"] = 0
+        project["spawns"][1]["trigger_radius"] = 0
+        with self.assertRaisesRegex(ValueError, "trigger radius"):
+            validate_project(project)
+
     def test_staging_keeps_original_and_applies_override(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

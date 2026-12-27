@@ -58,3 +58,35 @@ def test_dragging_wave_retimes_script_and_undo_restores_it():
         editor.destroy()
         del editor
         gc.collect()
+
+
+def test_area_wave_inspector_and_timeline_keep_trigger_independent():
+    try:
+        editor = MapEditor()
+    except tk.TclError as error:
+        pytest.skip(f"Tk unavailable: {error}")
+    editor.withdraw()
+    try:
+        editor.type_var.set("ant")
+        editor.count_var.set("3")
+        editor.x_var.set("456")
+        editor.y_var.set("0")
+        editor.z_var.set("-124")
+        editor.delay_var.set("10")
+        editor.wait_clear_var.set(True)
+        editor.area_trigger_var.set(True)
+        editor.trigger_radius_var.set("50")
+        editor.add()
+        assert editor.project["spawns"][0]["trigger_radius"] == 50
+        assert editor.project["spawns"][0]["delay"] == 0
+        assert not editor.project["spawns"][0].get("wait_clear", False)
+        assert editor.tree.item("0", "values")[2] == "Zone"
+        assert "whennear 456 -124 50 spawn ant 3 456 0 -124" in compile_script(editor.project)
+        timeline = editor.open_wave_timeline()
+        editor.update()
+        assert timeline.canvas.find_withtag("select_0")
+        assert not timeline.canvas.find_withtag("wave_0")
+        with pytest.raises(ValueError, match="cannot be retimed"):
+            editor.retime_wave(0, 20)
+    finally:
+        editor.destroy()

@@ -30,6 +30,17 @@ an optional timeout (0 waits indefinitely). Map Lab inserts `waitclear` before
 that wave's `spawn` command. The time marker is the earliest start; clearing
 enemies can move this and subsequent waves later. The game counts all live
 invaders in the mission, including retail enemies.
+For a wave tied to a place instead of a timer, select it and enable **Trigger
+this wave near player**, then set **Area radius**. Map Lab arms these waves as
+independent `whennear` events immediately after the mission guard, before any
+timed waves begin. Their canvas dots and circles move together. They appear as
+**Zone** in the placements list and **Area** in the timeline; timeline dragging
+is disabled because they have no start time. A zone wave cannot also use a delay
+or `waitclear`.
+An automated Map Lab project reached Mission 1 with a structured zone and a
+five-second timed wave. The zone created three ants at tick 5231; the timed
+wave created one spider at tick 5531, both with zero spawn failures. See
+`out/native-bridge-run/binding-validation-20261227-103618-c65ae1cf/game.log`.
 In a rebuilt Mission 1 run, a script spawned two ants, held at `waitclear 0`,
 and resumed only after the live invader list was emptied at tick 5854. The
 local diagnostic log is
@@ -43,7 +54,8 @@ area. Script lines run in order, after the timed placements. The
 **Area wave** inserts both a `waitnear` trigger and a fixed-coordinate `spawn`
 line using the type, count, and X/Y/Z fields in the inspector. Choose a radius
 in the dialog. The wave runs when player 1 enters the circle.
-**Independent area wave** inserts a one-line `whennear` event. It lets later
+**Insert script area wave** inserts a one-line `whennear` event in the freeform
+script field. It lets later
 script lines run while that circle waits for player 1, so several locations can
 arm waves at the same time. The canvas draws these one-shot zones in orange.
 Map Lab can drag their center dots and checks the nested `spawn` arguments.

@@ -53,6 +53,8 @@ def create_project(source: Path) -> dict:
             {"type": "ant", "count": 8, "x": 320, "y": 0, "z": -80, "delay": 10},
             {"type": "spider", "count": 4, "x": 380, "y": 0, "z": -220, "delay": 18},
             {"type": "ufo", "count": 2, "x": 280, "y": 70, "z": -150, "delay": 30},
+            {"type": "redant", "count": 3, "x": 340, "y": 0, "z": -150,
+             "delay": 0, "trigger_radius": 35},
         ],
         "script": ("// Allied reinforcements arrive after the invader waves.\n"
                    "place tank 456 0 -124 90\n"
