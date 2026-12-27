@@ -113,6 +113,7 @@ def validate_project(data: dict) -> dict:
         digest = edit.get("source_sha256")
         replacements = edit.get("strings", {})
         operands = edit.get("operands", {})
+        insertions = edit.get("insertions", {})
         if not isinstance(source, str) or not source.strip() or Path(source).name != filename or \
                 Path(source).parent.name != data["mission"]:
             raise ValueError(f"{filename} needs a source inside {data['mission']}")
@@ -130,7 +131,13 @@ def validate_project(data: dict) -> dict:
             for offset, value in operands.items()
         ):
             raise ValueError(f"{filename} needs offset-to-hex operand replacements")
-        if not replacements and not operands:
+        if not isinstance(insertions, dict) or len(insertions) > 1000 or any(
+            not isinstance(offset, str) or not offset.isdigit() or
+            not isinstance(value, str) or not re.fullmatch(r"(?:[0-9a-f]{2}){1,65536}", value)
+            for offset, value in insertions.items()
+        ):
+            raise ValueError(f"{filename} needs offset-to-hex code insertions")
+        if not replacements and not operands and not insertions:
             raise ValueError(f"{filename} has no BVM edits")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
@@ -219,7 +226,9 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
                        {int(offset): value for offset, value in edit.get("strings", {}).items()},
                        edit["source_sha256"],
                        {int(offset): bytes.fromhex(value) for offset, value in
-                        edit.get("operands", {}).items()})
+                        edit.get("operands", {}).items()},
+                       {int(offset): bytes.fromhex(value) for offset, value in
+                        edit.get("insertions", {}).items()})
     if project["spawns"] or project.get("script", "").strip():
         script = output / "scripts" / "mission.cfg"
         script.parent.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,4 @@
-"""Inspect and patch same-length strings in EDF 2017 mission BVM files."""
+"""Inspect and edit EDF 2017 mission BVM strings and bytecode."""
 
 from __future__ import annotations
 
@@ -62,6 +62,56 @@ _OPCODES = dict(_SIMPLE)
 for _base, _name in _SIZED.items():
     for _prefix, _size in ((0x00, 0), (0x40, 1), (0x80, 2), (0xC0, 4)):
         _OPCODES[_base | _prefix] = (_name, _size)
+
+
+def assemble_code(script: str) -> bytes:
+    """Assemble semicolon or newline separated BVM mnemonics and hex operands."""
+    simple = {name: (opcode, width) for opcode, (name, width) in _SIMPLE.items()}
+    sized = {name: opcode for opcode, name in _SIZED.items()}
+    output = bytearray()
+    for line in script.replace(";", "\n").splitlines():
+        line = line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        name, raw = parts[0].lower(), (parts[1] if len(parts) > 1 else "").strip().removeprefix("0x")
+        try:
+            operand = bytes.fromhex(raw)
+        except ValueError as error:
+            raise ValueError(f"{name} needs a hex operand") from error
+        if name in simple:
+            opcode, width = simple[name]
+            if len(operand) != width:
+                raise ValueError(f"{name} needs {width} operand bytes")
+        elif name in sized:
+            width = len(operand)
+            if width not in (0, 1, 2, 4):
+                raise ValueError(f"{name} needs 0, 1, 2 or 4 operand bytes")
+            opcode = sized[name] | {0: 0, 1: 0x40, 2: 0x80, 4: 0xc0}[width]
+        else:
+            raise ValueError(f"unknown BVM mnemonic {name}")
+        output.append(opcode)
+        output.extend(operand)
+    if not output:
+        raise ValueError("BVM assembly is empty")
+    return bytes(output)
+
+
+def code_text(raw: bytes) -> str:
+    """Show an inserted bytecode block in the editable mnemonic format."""
+    lines = []
+    at = 0
+    while at < len(raw):
+        opcode = raw[at]
+        if opcode not in _OPCODES:
+            raise ValueError(f"unknown BVM opcode {opcode:#x}")
+        name, width = _OPCODES[opcode]
+        if at + 1 + width > len(raw):
+            raise ValueError("truncated BVM code")
+        operand = raw[at + 1:at + 1 + width]
+        lines.append(name + (" " + operand.hex() if operand else ""))
+        at += 1 + width
+    return "; ".join(lines)
 
 
 def _regions(data: bytes) -> tuple[int, int, int]:
@@ -173,7 +223,8 @@ def replace_strings(data: bytes, replacements: dict[int, str]) -> bytes:
 
 def export_strings(source: Path, output: Path, replacements: dict[int, str],
                    expected_sha256: str | None = None,
-                   operand_replacements: dict[int, bytes] | None = None) -> None:
+                   operand_replacements: dict[int, bytes] | None = None,
+                   insertions: dict[int, bytes] | None = None) -> None:
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output:
         raise ValueError("cannot overwrite the original BVM")
@@ -183,6 +234,9 @@ def export_strings(source: Path, output: Path, replacements: dict[int, str],
     patched = replace_strings(decode(compressed), replacements)
     if operand_replacements:
         patched = replace_operands(patched, operand_replacements)
+    if insertions:
+        from bvm_reflow import insert_code
+        patched = insert_code(patched, insertions)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.stem + ".tmp" + output.suffix)
     try:

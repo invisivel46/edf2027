@@ -792,7 +792,7 @@ class MapEditor(tk.Tk):
         file_actions.pack(anchor="w", padx=12, pady=(0, 12))
         ttk.Button(file_actions, text="Browse retail debug scripts", command=self.browse_debug_scripts).pack(
             side="left")
-        ttk.Button(file_actions, text="Edit mission BVM strings", command=self.open_bvm_editor).pack(
+        ttk.Button(file_actions, text="Edit mission BVM script", command=self.open_bvm_editor).pack(
             side="left", padx=(8, 0))
         ttk.Button(file_actions, text="Choose another BVM…",
                    command=lambda: self.open_bvm_editor(choose=True)).pack(side="left", padx=(8, 0))
@@ -819,26 +819,30 @@ class MapEditor(tk.Tk):
                 raise ValueError("This project's BVM edits belong to a different source file")
 
             def save_to_project(path: Path, digest: str, replacements: dict[int, str],
-                                operands: dict[int, bytes]) -> None:
+                                operands: dict[int, bytes], insertions: dict[int, bytes]) -> None:
                 self._sync_project()
                 before = self._layout_snapshot()
                 edits = self.project.setdefault("bvm_edits", {})
-                if replacements or operands:
+                if replacements or operands or insertions:
                     edits[path.name] = {"source_path": str(path.resolve()),
                                         "source_sha256": digest,
                                         "strings": {str(offset): value for offset, value in replacements.items()},
-                                        "operands": {str(offset): value.hex() for offset, value in operands.items()}}
+                                        "operands": {str(offset): value.hex() for offset, value in operands.items()},
+                                        "insertions": {str(offset): value.hex() for offset, value in insertions.items()}}
                 else:
                     edits.pop(path.name, None)
                 self._record_layout(before)
-                self.status_var.set(f"Saved {len(replacements)} strings and {len(operands)} operands "
+                self.status_var.set(f"Saved {len(replacements)} strings, {len(operands)} operands, "
+                                    f"and {len(insertions)} code insertions "
                                     f"from {path.name} to the Map Lab project.")
 
             BvmEditor(self, source,
                       {int(offset): value for offset, value in edit.get("strings", {}).items()} if edit else None,
                       save_to_project if attach else None,
                       {int(offset): bytes.fromhex(value) for offset, value in
-                       edit.get("operands", {}).items()} if edit else None)
+                       edit.get("operands", {}).items()} if edit else None,
+                      {int(offset): bytes.fromhex(value) for offset, value in
+                       edit.get("insertions", {}).items()} if edit else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open BVM", str(error), parent=self)
 

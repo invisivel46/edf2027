@@ -107,12 +107,12 @@ The original `.xRes` remains intact. Building an archive can take a while and
 the literal SGSL output is larger than the retail compressed file.
 
 Map Lab replaces texture payloads but does not paint them. It does not yet edit
-mesh geometry, collision meshes, arbitrary object types, or mission bytecode.
+mesh geometry, collision meshes, or arbitrary object types.
 
-### Edit retail mission string references
+### Edit retail mission strings and bytecode
 
 Choose **Game files**, select the extracted game folder, and use **Edit mission
-BVM strings**. The browser opens the selected mission's `Mission.bvm`; you can
+BVM script**. The browser opens the selected mission's `Mission.bvm`; you can
 also choose another `.bvm` file. Search its decoded string table, select a name,
 enter a replacement, and choose **Change selected**. Replacement text must encode
 to exactly the same number of CP932 bytes as the original. This preserves every
@@ -133,8 +133,18 @@ constructor instructions across the 85 local mission BVMs. Opcode lengths and
 names were cross-checked with the
 [community EDF mission tools](https://github.com/mp-s/edftools).
 For a text listing, run `python tools/bvm.py path/to/Mission.bvm --code all`.
-Only use names or resources the game can resolve. This edits string references,
-and existing instruction operands, but does not add or remove instructions.
+To add code, select a **main** instruction and enter assembly in **Insert
+assembly**, then choose **Insert before**. Separate instructions with semicolons,
+for example `push_one; pop`. Operands use hex bytes, such as `push 0000803f`
+for a four-byte float constant. A `+` marks an insertion; **Remove insertion**
+reverts it. **Use in Map Lab mod** packages the insertion with the project.
+Existing relative branches and function entries are relocated to enter an
+insertion at their original target, and branches are widened when needed.
+Inserted branch operands are signed little-endian displacements from their
+opcode in the pre-relocation layout. This is low-level VM code: inspect stack
+effects and test the mission after changing control flow. Deleting retail
+instructions and high-level mission source editing are still open work.
+Only use names or resources the game can resolve.
 The BVM header and string region follow
 the [community BVM format notes](https://github.com/KCreator/Earth-Defence-Force-Documentation/wiki/BVM-format)
 and were checked against the 85 local EDF 2017 mission BVM files.

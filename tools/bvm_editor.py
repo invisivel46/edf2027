@@ -1,4 +1,4 @@
-"""Map Lab browser for same-length retail EDF 2017 BVM string edits."""
+"""Map Lab browser for retail EDF 2017 BVM strings and instructions."""
 
 from __future__ import annotations
 
@@ -10,16 +10,18 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
-from bvm import (export_strings, functions, instructions, replace_operands,
-                 replace_strings, strings)
+from bvm import (assemble_code, code_text, export_strings, functions, instructions,
+                 replace_operands, replace_strings, strings)
+from bvm_reflow import insert_code
 from sgsl import decode
 
 
 class BvmEditor(tk.Toplevel):
     def __init__(self, parent: tk.Misc, source: Path,
                  initial: dict[int, str] | None = None,
-                 on_save: Callable[[Path, str, dict[int, str], dict[int, bytes]], None] | None = None,
-                 initial_operands: dict[int, bytes] | None = None):
+                 on_save: Callable[[Path, str, dict[int, str], dict[int, bytes], dict[int, bytes]], None] | None = None,
+                 initial_operands: dict[int, bytes] | None = None,
+                 initial_insertions: dict[int, bytes] | None = None):
         compressed = source.read_bytes()
         self.decoded = decode(compressed)
         self.entries = strings(self.decoded)
@@ -29,6 +31,8 @@ class BvmEditor(tk.Toplevel):
         replace_strings(self.decoded, self.replacements)
         self.operand_replacements: dict[int, bytes] = dict(initial_operands or {})
         replace_operands(self.decoded, self.operand_replacements)
+        self.insertions: dict[int, bytes] = dict(initial_insertions or {})
+        insert_code(replace_operands(self.decoded, self.operand_replacements), self.insertions)
         self.on_save = on_save
         super().__init__(parent)
         self.title(f"Map Lab BVM strings — {source.parent.name}/{source.name}")
@@ -125,8 +129,13 @@ class BvmEditor(tk.Toplevel):
             self.refresh(item.offset)
 
     def save_to_project(self) -> None:
+        try:
+            insert_code(replace_operands(self.decoded, self.operand_replacements), self.insertions)
+        except ValueError as error:
+            messagebox.showerror("Invalid BVM code", str(error), parent=self)
+            return
         self.on_save(self.source, self.source_sha256, dict(self.replacements),
-                     dict(self.operand_replacements))
+                     dict(self.operand_replacements), dict(self.insertions))
         messagebox.showinfo("Map Lab project", "BVM changes added to this Map Lab project. "
                             "Use Build mod to package them.", parent=self)
 
@@ -138,9 +147,9 @@ class BvmEditor(tk.Toplevel):
         window.geometry("900x650")
         frame = ttk.Frame(window, padding=12)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=f"{len(code)} instructions · fixed-width operand editing",
+        ttk.Label(frame, text=f"{len(code)} instructions · operand editing and code insertion",
                   font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Enter operand bytes as hex. Opcode and instruction size stay fixed.").pack(
+        ttk.Label(frame, text="Change existing operands as hex, or insert instructions before a selected line.").pack(
             anchor="w", pady=(4, 8))
         filter_var = tk.StringVar()
         ttk.Entry(frame, textvariable=filter_var).pack(fill="x", pady=(0, 8))
@@ -163,6 +172,13 @@ class BvmEditor(tk.Toplevel):
         float_var = tk.StringVar()
         float_entry = ttk.Entry(float_row, textvariable=float_var, width=18)
         float_entry.pack(side="left", padx=(8, 7))
+        insert_row = ttk.Frame(frame)
+        insert_row.pack(fill="x", pady=(0, 8))
+        ttk.Label(insert_row, text="Insert assembly").pack(side="left")
+        insert_var = tk.StringVar()
+        ttk.Entry(insert_row, textvariable=insert_var).pack(side="left", fill="x", expand=True, padx=(8, 0))
+        ttk.Label(frame, text="Separate instructions with semicolons. Example: push_one; pop. "
+                  "Operand bytes use hex, such as push 0000803f.").pack(anchor="w", pady=(0, 7))
         actions = ttk.Frame(frame)
         actions.pack(fill="x")
         visible = []
@@ -177,17 +193,21 @@ class BvmEditor(tk.Toplevel):
                 detail_var.set("")
                 operand_var.set("")
                 float_var.set("")
+                insert_var.set("")
                 float_entry.configure(state="disabled")
                 float_button.configure(state="disabled")
+                insert_button.configure(state="disabled")
                 return
             label = labels.get(item.address) if item.section == "main" else None
             detail_var.set(f"{item.section} {item.address:#x} · decoded offset {item.offset:#x} · "
                            f"opcode {item.opcode:#04x} {item.mnemonic} · {len(item.operand)} operand bytes" +
                            (f" · function {label}" if label else ""))
             operand_var.set(self.operand_replacements.get(item.offset, item.operand).hex())
+            insert_var.set(code_text(self.insertions[item.offset]) if item.offset in self.insertions else "")
             is_float = item.mnemonic == "push" and len(item.operand) == 4
             float_entry.configure(state="normal" if is_float else "disabled")
             float_button.configure(state="normal" if is_float else "disabled")
+            insert_button.configure(state="normal" if item.section == "main" else "disabled")
             float_var.set(f"{struct.unpack('<f', self.operand_replacements.get(item.offset, item.operand))[0]:g}"
                           if is_float else "")
 
@@ -201,7 +221,7 @@ class BvmEditor(tk.Toplevel):
             for item in visible:
                 label = labels.get(item.address, "") if item.section == "main" else ""
                 operand = self.operand_replacements.get(item.offset, item.operand)
-                names.insert("end", f"{'*' if item.offset in self.operand_replacements else ' '} "
+                names.insert("end", f"{'+' if item.offset in self.insertions else '*' if item.offset in self.operand_replacements else ' '} "
                              f"{item.section[:1]}:{item.address:05x}  {item.mnemonic:11} "
                              f"{operand.hex():8}  {label}")
             if visible:
@@ -251,17 +271,42 @@ class BvmEditor(tk.Toplevel):
                 self.operand_replacements[item.offset] = operand
             refresh(item.offset)
 
+        def insert():
+            item = selected()
+            if item is None or item.section != "main":
+                return
+            try:
+                candidate = dict(self.insertions)
+                candidate[item.offset] = assemble_code(insert_var.get())
+                patched = replace_operands(self.decoded, self.operand_replacements)
+                insert_code(patched, candidate)
+            except (ValueError, TypeError) as error:
+                messagebox.showerror("Invalid BVM insertion", str(error), parent=window)
+                return
+            self.insertions = candidate
+            refresh(item.offset)
+
+        def remove_insertion():
+            item = selected()
+            if item is not None:
+                self.insertions.pop(item.offset, None)
+                refresh(item.offset)
+
         float_button = ttk.Button(float_row, text="Set float", command=set_float)
         float_button.pack(side="left")
         ttk.Button(actions, text="Change operand", command=change).pack(side="left")
         ttk.Button(actions, text="Revert operand", command=revert).pack(side="left", padx=(7, 0))
+        insert_button = ttk.Button(actions, text="Insert before", command=insert)
+        insert_button.pack(side="left", padx=(7, 0))
+        ttk.Button(actions, text="Remove insertion", command=remove_insertion).pack(
+            side="left", padx=(7, 0))
         names.bind("<<ListboxSelect>>", show)
         filter_var.trace_add("write", lambda *_: refresh())
         refresh()
 
     def export(self) -> None:
-        if not self.replacements and not self.operand_replacements:
-            messagebox.showinfo("No changes", "Change a string before exporting.", parent=self)
+        if not self.replacements and not self.operand_replacements and not self.insertions:
+            messagebox.showinfo("No changes", "Edit strings or code before exporting.", parent=self)
             return
         chosen = filedialog.asksaveasfilename(title="Export to mod/assets/Mission/M###/Mission.bvm",
                                               initialfile=self.source.name, defaultextension=".bvm",
@@ -270,7 +315,7 @@ class BvmEditor(tk.Toplevel):
             return
         try:
             export_strings(self.source, Path(chosen), self.replacements, self.source_sha256,
-                           self.operand_replacements)
+                           self.operand_replacements, self.insertions)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot export BVM", str(error), parent=self)
             return
