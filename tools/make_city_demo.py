@@ -21,6 +21,12 @@ STREET_PROPS = (
     ("tyari_03.dxm", 354, -141),
 )
 
+ROADBLOCK_CARS = (
+    ("kuruma_01.dxm", 355, 0.1, -150, 0),
+    ("kuruma_02.dxm", 365, 0.1, -150, 12),
+    ("kuruma_03.dxm", 375, 0.1, -150, -12),
+)
+
 
 def street_prop_indices(objects, models: list[str]) -> list[int]:
     """Locate the clearable corner near the first wave without relying on record order."""
@@ -35,6 +41,16 @@ def street_prop_indices(objects, models: list[str]) -> list[int]:
     return selected
 
 
+def safe_model_index(objects, models: list[str], name: str, x: float, z: float) -> int:
+    """Find an unlinked source instance of a Map01 model for a new placement."""
+    matches = sorted(((obj.x - x) ** 2 + (obj.z - z) ** 2, obj.index)
+                     for obj in objects if models[obj.index].casefold() == name and
+                     obj.extra == 0xFFFFFFFF)
+    if not matches or matches[0][0] > 120 ** 2:
+        raise ValueError(f"Map01 lacks a safe {name} template near {x}, {z}")
+    return matches[0][1]
+
+
 def create_project(source: Path) -> dict:
     if source.parent.name.casefold() != "map01" or source.name.casefold() != "map01.xmap":
         raise ValueError("the city demo needs Map01/Map01.xMap")
@@ -44,6 +60,9 @@ def create_project(source: Path) -> dict:
     # Clear a handful of unlinked street props from the first wave's corner.
     # The surrounding buildings, road geometry, and unrelated props remain.
     cleared = street_prop_indices(objects, models)
+    cars = [{"source_index": safe_model_index(objects, models, name, x, z),
+             "transform": [x, y, z, 0, yaw, 0]}
+            for name, x, y, z, yaw in ROADBLOCK_CARS]
     project = {
         "format": "edf2027-map-v1",
         "name": "City Ambush",
@@ -72,6 +91,7 @@ def create_project(source: Path) -> dict:
         "map_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "map_source_path": str(source.resolve()),
         "map_removed": cleared,
+        "map_clones": cars,
     }
     return validate_project(project)
 

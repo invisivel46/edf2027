@@ -1,6 +1,7 @@
 # City Ambush demo
 
 This demo clears four small Map01 street props at the first wave's intersection,
+places three car models with collision resources across the east approach as an editable roadblock,
 adds four timed enemy waves and a red-ant trap triggered when the player enters
 the cleared intersection,
 and places a tank and allied soldier after the waves
@@ -14,8 +15,8 @@ python tools/make_city_demo.py "E:/path/to/extracted/Map01/Map01.xMap" out/city-
 python tools/mods.py stage "E:/path/to/extracted" out/city-demo-001 E:/edf2027-city-stage city-ambush
 ```
 
-Open `out/city-demo-001/city-ambush.json` in Map Lab to adjust the cleared props
-or waves. Rebuild into a **new** mod folder after editing. The generated mod is
+Open `out/city-demo-001/city-ambush.json` in Map Lab to adjust the cleared props,
+roadblock cars, or waves. Rebuild into a **new** mod folder after editing. The generated mod is
 `out/city-demo-001/city-ambush`, with a patched `assets/Map01/Map01.xMap`, a
 `scripts/mission.cfg`, two `scripts/menu/` actions, and `mod.json`. The mod
 loader can stage and launch it. The F1 **Map Lab** page shows **Extra ant wave**
@@ -26,8 +27,9 @@ change their labels or scripts before rebuilding the pack.
 The generated script checks `requiremission M202` before spawning anything.
 The generator locates a tree, streetlight, road sign, and bicycle by model and
 position near the first wave, then removes those four unlinked props from the
-map override. It reports a clear error if the supplied Map01 has a different
-layout.
+map override. It copies three unlinked car instances into the eastbound street;
+their source models have one recognized SSC collision group each. It reports a
+clear error if the supplied Map01 has a different layout.
 The red-ant trap is a structured Map Lab zone wave with a 35-unit radius. It
 arms when Mission 1 starts, while the four timed waves continue normally.
 Either live player can spring it in Cooperative Play.
@@ -45,7 +47,7 @@ the menu.
 The script and wave buttons become available after the game boots. A staged
 map is chosen before launch; the menu cannot hot-swap an `.xMap` mid-mission.
 
-The original four timed City Ambush waves and map were staged together and run in Mission
+The original four timed City Ambush waves and earlier map were staged together and run in Mission
 1 on 2026-12-27. The exported Map01 decoded with 11,467 instances instead of
 11,471. All four waves created 22 enemies with zero spawn failures; the tank
 and soldier placements succeeded, and the game reached
@@ -58,6 +60,8 @@ patrol** resumed gameplay and queued eight ants from `src=map-menu` in
 The city rendered and remained playable in the diagnostic run. The exact
 appearance and collision of each removed street prop still need closer visual
 review from that corner.
+The new car roadblock has passed export and decoded-map checks, but still needs
+a live visual and collision playtest before it can be called playable.
 The new **Extra ant wave** action script was also executed in Mission 1 through
 the mission script entry point: the game created six ants with zero failures
 and logged `city-ambush-menu-ants` at tick 5110 in
