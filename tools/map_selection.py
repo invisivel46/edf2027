@@ -40,6 +40,15 @@ def script_markers(script: str) -> list[ScriptMarker]:
                 continue
             if all(math.isfinite(value) for value in (x, y, z, yaw)):
                 markers.append(ScriptMarker(number, kind, words[1], x, z))
+        elif kind == "spawn" and len(words) == 6:
+            try:
+                count = int(words[2])
+                x, y, z = map(float, words[3:6])
+            except ValueError:
+                continue
+            if 1 <= count <= 2000 and all(math.isfinite(value) and abs(value) <= 100000
+                                           for value in (x, y, z)):
+                markers.append(ScriptMarker(number, kind, f"{words[1]} ×{count}", x, z))
     return markers
 
 
@@ -48,7 +57,10 @@ def move_script_marker(line: str, marker: ScriptMarker, x: float, z: float) -> s
     if not all(math.isfinite(value) and abs(value) <= 100000 for value in (x, z)):
         raise ValueError("script position must be finite and within +/-100000")
     words = list(re.finditer(r"\S+", line))
-    x_index, z_index = (1, 2) if marker.kind == "waitnear" else (2, 4)
+    indices = {"waitnear": (1, 2), "place": (2, 4), "spawn": (3, 5)}
+    if marker.kind not in indices:
+        raise ValueError("unsupported script map marker")
+    x_index, z_index = indices[marker.kind]
     if len(words) <= z_index or words[0].group().casefold() != marker.kind:
         raise ValueError("script command changed while dragging")
     for index, value in sorted(((x_index, x), (z_index, z)), reverse=True):

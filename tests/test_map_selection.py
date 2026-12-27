@@ -56,3 +56,12 @@ def test_script_markers_move_only_position_words():
         "  waitnear 40   50  30 5s"
     assert move_script_marker("place tank 1 2 3 45", markers[1], -8, 7) == \
         "place tank -8 2 7 45"
+
+
+def test_fixed_spawn_marker_moves_wave_without_changing_count_or_height():
+    markers = script_markers("spawn ant 8 30 4 50\nspawn spider 3 45\nspawn ufo 2 nan 0 10\n")
+    assert [(marker.line, marker.kind, marker.label, marker.x, marker.z) for marker in markers] == [
+        (1, "spawn", "ant ×8", 30, 50),
+    ]
+    assert move_script_marker("  spawn ant 8 30  4 50", markers[0], -10, 80) == \
+        "  spawn ant 8 -10  4 80"

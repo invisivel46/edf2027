@@ -16,6 +16,9 @@ For location-triggered events, enter X and Z in the inspector and choose
 these areas as green circles. The script continues when player 1 enters the
 area. Script lines run in order, after the timed placements. The
 [console reference](console.md) lists the commands.
+**Area wave** inserts both a `waitnear` trigger and a fixed-coordinate `spawn`
+line using the type, count, and X/Y/Z fields in the inspector. Choose a radius
+in the dialog. The wave runs when player 1 enters the circle.
 On the scenario canvas, drag the center dot of a `waitnear` circle to move its
 X/Z coordinates. Map Lab updates that script line while keeping its radius and
 timeout. The script text field's undo restores a drag. **Snap 10** applies to
@@ -25,9 +28,13 @@ The scenario canvas previews these placements as squares. The available disc
 assets are `rock`, `tank`, `soldier`, `helicopter`, and `bike`. The game creates
 them when the script runs; they do not modify the original map object table.
 Drag a placed object's square on the scenario canvas to change its X/Z
-coordinates in the script; its height and yaw stay as written. The canvas can
-move standalone `waitnear` and `place` lines. Edit combined command lines and
-other console commands directly in the script field.
+coordinates in the script; its height and yaw stay as written. Fixed-position
+`spawn` lines appear as orange triangles; drag one to change its X/Z while
+keeping count and height. The square and triangle handles are connected to
+their true positions by short lines so they remain separate from a trigger at
+the same point. The canvas can move standalone `waitnear`, `place`, and
+fixed-position `spawn` lines. Edit combined command lines and other console
+commands directly in the script field.
 The location trigger reached its "player entered area" branch in a rebuilt
 Mission 1 run (`out/native-bridge-run/binding-validation-20261227-014443-7889e663/game.log`).
 

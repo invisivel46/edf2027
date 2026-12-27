@@ -207,6 +207,7 @@ class MapEditor(tk.Tk):
         script_actions = ttk.Frame(side)
         script_actions.pack(fill="x", pady=(4, 0))
         ttk.Button(script_actions, text="Insert zone", command=self.insert_zone).pack(side="left")
+        ttk.Button(script_actions, text="Area wave", command=self.insert_area_wave).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Place object", command=self.insert_object).pack(side="left", padx=(5, 0))
         script_header = ttk.Frame(side)
         script_header.pack(fill="x", pady=(18, 5))
@@ -338,10 +339,19 @@ class MapEditor(tk.Tk):
                     c.create_oval(px-r, py-r, px+r, py+r, outline="#6ee9a1", width=2, dash=(5, 3))
                     c.create_oval(px-5, py-5, px+5, py+5, fill="#6ee9a1", outline="#101d29")
                     c.create_text(px+r+6, py, anchor="w", text=f"zone r{radius:g} · line {marker.line}", fill="#6ee9a1")
-                else:
+                elif marker.kind == "place":
                     px, py = self._point(x, z)
-                    c.create_rectangle(px-6, py-6, px+6, py+6, outline="#a9bcff", width=2)
-                    c.create_text(px+10, py-10, anchor="w", text=f"{marker.label} · line {marker.line}", fill="#a9bcff")
+                    hx, hy = self._script_marker_handle(marker, x, z)
+                    c.create_line(px, py, hx, hy, fill="#a9bcff")
+                    c.create_rectangle(hx-6, hy-6, hx+6, hy+6, outline="#a9bcff", width=2)
+                    c.create_text(hx+10, hy-10, anchor="w", text=f"{marker.label} · line {marker.line}", fill="#a9bcff")
+                elif marker.kind == "spawn":
+                    px, py = self._point(x, z)
+                    hx, hy = self._script_marker_handle(marker, x, z)
+                    c.create_line(px, py, hx, hy, fill="#fca43a")
+                    c.create_polygon(hx, hy-8, hx+8, hy+6, hx-8, hy+6,
+                                     fill="#fca43a", outline="#101d29", width=2)
+                    c.create_text(hx+12, hy-12, anchor="w", text=f"{marker.label} · line {marker.line}", fill="#fca43a")
         palette = {"ant": "#fca43a", "spider": "#db6ac5", "ufo": "#58d6ec",
                    "hector": "#e96b6b", "civilian": "#a6d96a"}
         for i, spawn in enumerate(self.project["spawns"]):
@@ -494,11 +504,19 @@ class MapEditor(tk.Tk):
         closest = None
         distance = 14 ** 2
         for marker in script_markers(self.script_text.get("1.0", "end-1c")):
-            px, py = self._point(marker.x, marker.z)
+            px, py = self._script_marker_handle(marker, marker.x, marker.z)
             current = (px - x) ** 2 + (py - y) ** 2
             if current < distance:
                 closest, distance = marker, current
         return closest
+
+    def _script_marker_handle(self, marker: ScriptMarker, x: float, z: float) -> tuple[float, float]:
+        px, py = self._point(x, z)
+        if marker.kind == "place":
+            return px - 16, py - 16
+        if marker.kind == "spawn":
+            return px + 16, py + 16
+        return px, py
 
     def box_select_start(self, event: tk.Event) -> None:
         if self.mode_var.get() == "Map objects" and self.map_instances:
@@ -631,6 +649,31 @@ class MapEditor(tk.Tk):
             return
         self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n")
         self.status_var.set("Inserted a player area trigger. Add its commands on the following lines.")
+        self.draw()
+
+    def insert_area_wave(self) -> None:
+        if self.mode_var.get() != "Scenario":
+            self.mode_var.set("Scenario")
+        try:
+            enemy = self.type_var.get()
+            count = int(self.count_var.get())
+            x, y, z = (float(var.get()) for var in (self.x_var, self.y_var, self.z_var))
+            if enemy not in SPAWN_TYPES or not 1 <= count <= 2000 or not all(
+                    -100000 <= value <= 100000 for value in (x, y, z)):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Invalid area wave", "Choose a spawn type, count 1..2000, and valid X/Y/Z coordinates.")
+            return
+        radius = simpledialog.askfloat("Area wave", "Trigger radius around X/Z in game units",
+                                       initialvalue=30, minvalue=0.1, maxvalue=100000, parent=self)
+        if radius is None:
+            return
+        insert = self.script_text.index("insert")
+        if self.script_text.get(f"{insert} linestart", insert).strip():
+            self.script_text.insert("insert", "\n")
+        self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n"
+                              f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
+        self.status_var.set(f"Added a {count} × {enemy} wave when player 1 enters the area.")
         self.draw()
 
     def insert_object(self) -> None:
