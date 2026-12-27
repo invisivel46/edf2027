@@ -146,8 +146,11 @@ the map archive in the background; later previews reuse it while the browser is
 open. Alpha appears over a checkerboard; alpha-only masks appear in grayscale.
 For DXT1, DXT3, and DXT5 textures, **Paint** opens a color brush. Choose a
 color and radius, drag across the preview, then **Save DDS and use in mod**.
-Map Lab updates the DDS mip levels, keeps existing transparency and the source
-header/byte size, and queues the saved file as a replacement. **Undo mark**
+Map01's 8-bit water opacity mask also opens in **Paint**; black clears opacity
+and white fills it.
+Map Lab updates the DDS mip levels, keeps the source header and byte size, and
+queues the saved file as a replacement. Color painting preserves transparency;
+painting the water mask changes its opacity. **Undo mark**
 removes the most recent brush point before saving. Save to a new filename when
 painting an existing replacement so project Undo can restore the older file.
 Use **Export original DDS** to get a

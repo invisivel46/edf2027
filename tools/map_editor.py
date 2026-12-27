@@ -7,6 +7,7 @@ import hashlib
 import os
 import queue
 import re
+import struct
 import tempfile
 import threading
 from copy import deepcopy
@@ -1561,7 +1562,9 @@ class MapEditor(tk.Tk):
             if name is None:
                 return
             info = self.map_textures[name.casefold()]
-            if info.header[84:88] not in (b"DXT1", b"DXT3", b"DXT5"):
+            alpha_only = (info.header[84:88] == bytes(4) and
+                          info.header[88:108] == struct.pack("<IIIII", 8, 0, 0, 0, 255))
+            if info.header[84:88] not in (b"DXT1", b"DXT3", b"DXT5") and not alpha_only:
                 messagebox.showinfo("Paint texture", "This DDS format cannot be painted yet.", parent=window)
                 return
             original_map = self.map_source
@@ -1572,15 +1575,17 @@ class MapEditor(tk.Tk):
             painter.geometry("430x490")
             panel = ttk.Frame(painter, padding=12)
             panel.pack(fill="both", expand=True)
-            ttk.Label(panel, text="Paint color on this texture. Alpha and DDS layout stay intact.",
+            hint = ("Paint opacity on this 8-bit mask. Black clears it; white fills it." if alpha_only else
+                    "Paint color on this texture. Alpha and DDS layout stay intact.")
+            ttk.Label(panel, text=hint,
                       wraplength=400).pack(anchor="w")
             canvas = tk.Canvas(panel, width=320, height=320, bg="#27313a", highlightthickness=0)
             canvas.pack(pady=8)
             controls = ttk.Frame(panel)
             controls.pack(fill="x")
-            color_var = tk.StringVar(value="#ff5533")
+            color_var = tk.StringVar(value="#ffffff" if alpha_only else "#ff5533")
             size_var = tk.DoubleVar(value=16)
-            ttk.Label(controls, text="Color").pack(side="left")
+            ttk.Label(controls, text="Opacity" if alpha_only else "Color").pack(side="left")
             ttk.Entry(controls, textvariable=color_var, width=9).pack(side="left", padx=(5, 5))
 
             def choose_color() -> None:
@@ -1611,7 +1616,11 @@ class MapEditor(tk.Tk):
                 for stroke in strokes:
                     px, py = stroke.x * width, stroke.y * height
                     radius = stroke.radius * max(width, height)
-                    color = "#%02x%02x%02x" % stroke.color
+                    if alpha_only:
+                        shade = sum(stroke.color) // 3
+                        color = "#%02x%02x%02x" % (shade, shade, shade)
+                    else:
+                        color = "#%02x%02x%02x" % stroke.color
                     canvas.create_oval(px-radius, py-radius, px+radius, py+radius,
                                        fill=color, outline="", stipple="gray50", tags="brush")
                 status.set(f"{len(strokes)} brush marks. Save DDS to use this texture in the mod.")
@@ -1755,7 +1764,8 @@ class MapEditor(tk.Tk):
                 image = tk.PhotoImage(data=ppm, format="PPM", master=painter)
                 canvas.create_image(0, 0, image=image, anchor="nw")
                 canvas.image = image
-                status.set("Drag on the texture to paint color, then save the DDS.")
+                status.set("Drag on the texture to paint opacity, then save the DDS." if alpha_only else
+                           "Drag on the texture to paint color, then save the DDS.")
 
             threading.Thread(target=load_worker, daemon=True).start()
             painter.after(50, poll_load)

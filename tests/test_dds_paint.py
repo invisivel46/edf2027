@@ -54,6 +54,17 @@ def test_transparent_dxt1_pixels_stay_transparent():
     assert all(pixel[3] == 0 for pixel in _block_pixels(painted[128:], b"DXT1"))
 
 
+def test_alpha_only_mask_paints_opacity_in_every_mip():
+    original = bytearray(dds(bytes(4), 8, 8, 4))
+    struct.pack_into("<IIIII", original, 88, 8, 0, 0, 0, 255)
+    original = bytes(original[:128]) + bytes(64 + 16 + 4 + 1)
+    painted = paint_dds(original, [BrushStroke(.5, .5, .4, (255, 255, 255))])
+    assert len(painted) == len(original)
+    assert painted[:128] == original[:128]
+    for start, end in ((128, 192), (192, 208), (208, 212), (212, 213)):
+        assert any(painted[start:end])
+
+
 def test_rejects_invalid_stroke_and_unsupported_format():
     with pytest.raises(ValueError, match="Invalid brush"):
         paint_dds(dds(b"DXT1", 4, 4), [BrushStroke(2, .5, .1, (255, 0, 0))])

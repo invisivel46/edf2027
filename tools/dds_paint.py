@@ -1,4 +1,4 @@
-"""Paint color onto DDS DXT1/3/5 textures without changing their layout."""
+"""Paint DDS colors and 8-bit alpha masks without changing their layout."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ class BrushStroke:
     x: float  # 0..1 across the texture
     y: float  # 0..1 down the texture
     radius: float  # fraction of the texture's longer edge
-    color: tuple[int, int, int]
+    color: tuple[int, int, int]  # averaged to opacity for 8-bit alpha masks
     opacity: float = 1.0
 
 
@@ -53,13 +53,15 @@ def _encode_color(pixels: list[tuple[int, int, int, int]], transparent: bool) ->
 
 
 def paint_dds(data: bytes, strokes: list[BrushStroke]) -> bytes:
-    """Return same-size DDS bytes with painted RGB in every mip; preserve alpha."""
+    """Paint RGB, or opacity for an 8-bit alpha-only DDS, across every mip."""
     header = dds_header(data)
     height, width = struct.unpack_from("<II", header, 12)
     levels = max(1, struct.unpack_from("<I", header, 28)[0])
     fourcc = header[84:88]
-    if fourcc not in (b"DXT1", b"DXT3", b"DXT5"):
-        raise ValueError("Color painting supports DXT1, DXT3, and DXT5 DDS textures")
+    masks = struct.unpack_from("<IIIII", header, 88)
+    alpha_only = fourcc == bytes(4) and masks == (8, 0, 0, 0, 255)
+    if fourcc not in (b"DXT1", b"DXT3", b"DXT5") and not alpha_only:
+        raise ValueError("Painting supports DXT1/3/5 colors and 8-bit alpha-only DDS textures")
     if not 0 < width <= 16384 or not 0 < height <= 16384 or levels > 16:
         raise ValueError("Invalid DDS dimensions or mip count")
     if not strokes:
@@ -72,6 +74,29 @@ def paint_dds(data: bytes, strokes: list[BrushStroke]) -> bytes:
                                               for channel in stroke.color)):
             raise ValueError("Invalid brush stroke")
     output = bytearray(data)
+    if alpha_only:
+        offset = len(header)
+        for level in range(levels):
+            level_width, level_height = max(1, width >> level), max(1, height >> level)
+            level_size = level_width * level_height
+            if offset + level_size > len(data):
+                raise ValueError("DDS mip data is truncated")
+            for stroke in strokes:
+                radius = max(1.0, stroke.radius * max(level_width, level_height))
+                target = sum(stroke.color) / 3
+                for y in range(max(0, int(stroke.y * level_height - radius)),
+                               min(level_height, math.ceil(stroke.y * level_height + radius))):
+                    for x in range(max(0, int(stroke.x * level_width - radius)),
+                                   min(level_width, math.ceil(stroke.x * level_width + radius))):
+                        distance = math.hypot(x + .5 - stroke.x * level_width,
+                                              y + .5 - stroke.y * level_height)
+                        if distance >= radius:
+                            continue
+                        blend = stroke.opacity * min(1.0, (radius - distance) / max(1.0, radius * .2))
+                        at = offset + y * level_width + x
+                        output[at] = round(output[at] * (1 - blend) + target * blend)
+            offset += level_size
+        return bytes(output)
     block_size = 8 if fourcc == b"DXT1" else 16
     offset = len(header)
     for level in range(levels):
