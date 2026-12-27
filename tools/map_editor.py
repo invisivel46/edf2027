@@ -48,7 +48,8 @@ class MapEditor(tk.Tk):
         self.configure(bg="#101923")
         self.project: dict = {"format": "edf2027-map-v1", "name": "New scenario",
                               "mission": "M202", "spawns": [], "script": "", "menu_actions": [],
-                              "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
+                              "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {},
+                              "xpath_edits": {}}
         self.path: Path | None = None
         self.game_root: Path | None = None
         self.map_source: Path | None = None
@@ -290,6 +291,7 @@ class MapEditor(tk.Tk):
         ttk.Button(script_actions, text="Wave timeline", command=self.open_wave_timeline).pack(side="left", padx=(5, 0))
         ttk.Button(side, text="Insert script area wave",
                    command=lambda: self.insert_area_wave(independent=True)).pack(anchor="w", pady=(4, 0))
+        ttk.Button(side, text="Edit mission routes", command=self.open_xpath_editor).pack(anchor="w", pady=(4, 0))
         script_header = ttk.Frame(side)
         script_header.pack(fill="x", pady=(18, 5))
         ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -317,7 +319,8 @@ class MapEditor(tk.Tk):
                          "map_removed": self.project.get("map_removed", []),
                          "model_scales": self.project.get("model_scales", {}),
                          "texture_overrides": self.project.get("texture_overrides", {}),
-                         "bvm_edits": self.project.get("bvm_edits", {})})
+                         "bvm_edits": self.project.get("bvm_edits", {}),
+                         "xpath_edits": self.project.get("xpath_edits", {})})
 
     def _record_layout(self, before: dict) -> None:
         self.history.record(before, self._layout_snapshot())
@@ -331,6 +334,7 @@ class MapEditor(tk.Tk):
         self.project["model_scales"] = snapshot["model_scales"]
         self.project["texture_overrides"] = snapshot["texture_overrides"]
         self.project["bvm_edits"] = snapshot["bvm_edits"]
+        self.project["xpath_edits"] = snapshot["xpath_edits"]
         self.selected = self.map_selected = None
         self.map_selection.clear()
         self.refresh_tree()
@@ -1234,7 +1238,8 @@ class MapEditor(tk.Tk):
     def new(self) -> None:
         self.project = {"format": "edf2027-map-v1", "name": "New scenario",
                         "mission": "M202", "spawns": [], "script": "", "menu_actions": [],
-                        "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {}}
+                        "map_clones": [], "map_removed": [], "model_scales": {}, "bvm_edits": {},
+                        "xpath_edits": {}}
         self.path = self.selected = None
         self.history.clear()
         self.drag_before = None
@@ -1439,9 +1444,58 @@ class MapEditor(tk.Tk):
             side="left")
         ttk.Button(file_actions, text="Edit mission BVM script", command=self.open_bvm_editor).pack(
             side="left", padx=(8, 0))
+        ttk.Button(file_actions, text="Edit mission routes", command=self.open_xpath_editor).pack(
+            side="left", padx=(8, 0))
+        ttk.Button(file_actions, text="Choose another route…",
+                   command=lambda: self.open_xpath_editor(choose=True)).pack(side="left", padx=(8, 0))
         ttk.Button(file_actions, text="Choose another BVM…",
                    command=lambda: self.open_bvm_editor(choose=True)).pack(side="left", padx=(8, 0))
         self.status_var.set(f"Loaded game inventory from {root}")
+
+    def open_xpath_editor(self, choose: bool = False) -> None:
+        from xpath_editor import XPathEditor
+
+        mission = self.mission_var.get().strip()
+        saved = self.project.get("xpath_edits", {}).get("Mission.xPath")
+        preferred = (Path(saved["source_path"]) if saved and not self.game_root else
+                     self.game_root / "Mission" / mission / "Mission.xPath" if self.game_root else None)
+        if not choose and preferred is not None and preferred.is_file():
+            source = preferred
+        else:
+            chosen = filedialog.askopenfilename(title="Open retail mission .xPath",
+                                                filetypes=[("EDF mission route", "*.xPath")], parent=self)
+            if not chosen:
+                return
+            source = Path(chosen)
+        if source.parent.name != mission or source.name.casefold() not in ("mission.xpath", "before.xpath"):
+            messagebox.showerror("Mission routes", f"Choose an .xPath inside Mission/{mission}.", parent=self)
+            return
+        filename = "Mission.xPath" if source.name.casefold() == "mission.xpath" else "Before.xPath"
+        edit = self.project.get("xpath_edits", {}).get(filename)
+        try:
+            if edit and hashlib.sha256(source.read_bytes()).hexdigest() != edit["source_sha256"]:
+                raise ValueError("This project's route edits belong to a different source file")
+
+            def save_to_project(path: Path, digest: str,
+                                changes: dict[int, tuple[float, float, float]]) -> None:
+                self._sync_project()
+                before = self._layout_snapshot()
+                edits = self.project.setdefault("xpath_edits", {})
+                if changes:
+                    edits[filename] = {"source_path": str(path.resolve()), "source_sha256": digest,
+                                       "points": {str(index): list(position)
+                                                  for index, position in changes.items()}}
+                else:
+                    edits.pop(filename, None)
+                self._record_layout(before)
+                self.status_var.set(f"Saved {len(changes)} route point moves from {filename} to this project.")
+
+            return XPathEditor(self, source,
+                               {int(index): tuple(position) for index, position in
+                                edit["points"].items()} if edit else None, save_to_project)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot open mission routes", str(error), parent=self)
+            return None
 
     def open_bvm_editor(self, choose: bool = False) -> None:
         from bvm_editor import BvmEditor
