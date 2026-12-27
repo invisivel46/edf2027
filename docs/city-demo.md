@@ -18,6 +18,10 @@ The generated script checks `requiremission M202` before spawning anything.
 
 In the game, F1 opens the custom menu. Its **Map Lab** page lists staged packs,
 accepts a scenario `.cfg` path, and offers quick ant, spider, and UFO waves.
+When launched through the mod loader, the script field starts with the combined
+mission script path passed as `edf_exec_mission`. The **Custom wave** controls
+let you choose a type, count, and distance around player 1, then spawn it from
+the menu.
 The script and wave buttons become available after the game boots. A staged
 map is chosen before launch; the menu cannot hot-swap an `.xMap` mid-mission.
 

@@ -83,8 +83,9 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     if (!render_custom_w_ || !render_custom_h_) { render_custom_w_ = 1920; render_custom_h_ = 1080; }
     gamepad_.Reset();
     ui::RawPads::StopRumble();  // a paused game would otherwise leave the motors running
-    const std::string startup = Get("edf_exec");
-    std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s", startup.c_str());
+    // The loader passes scenario waves through edf_exec_mission; edf_exec is startup-only.
+    const std::string mission_script = Get("edf_exec_mission");
+    std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s", mission_script.c_str());
     const std::string game_root = Get("game_data_root");
     if (!game_root.empty()) {
       std::ifstream manifest(std::filesystem::path(game_root) / "edf2027.mods.txt");
@@ -1363,6 +1364,28 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     }
     ImGui::EndDisabled();
     ImGui::NewLine();
+    ui::SectionHeading("Custom wave", metrics_);
+    static constexpr std::array<const char*, 12> wave_types = {
+        "ant", "redant", "spider", "ufo", "carrier", "hector",
+        "queen", "spiderlord", "anthill", "walker", "monster", "civilian"};
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    ImGui::Combo("Type##map_wave", &map_wave_type_, wave_types.data(),
+                 static_cast<int>(wave_types.size()));
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    if (ImGui::InputInt("Count##map_wave", &map_wave_count_, 1, 10))
+      map_wave_count_ = std::clamp(map_wave_count_, 1, 2000);
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    ImGui::SliderFloat("Distance##map_wave", &map_wave_distance_, 0.0f, 200.0f,
+                       "%.0f units", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::BeginDisabled(!running);
+    if (ImGui::Button("Spawn custom wave", ImVec2(0, 42.0f * metrics_.scale))) {
+      const std::string command = std::string("spawn ") + wave_types[map_wave_type_] + " " +
+          std::to_string(map_wave_count_) + " " + std::to_string(map_wave_distance_);
+      console::Service::Get().Submit(command, "map-menu");
+      resume = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
     const std::string pad_port = Get("edf_net_pad_port");
     ImGui::TextDisabled("LAN player 2: %s", pad_port.empty() || pad_port == "0" ? "disabled" :
                         ("UDP port " + pad_port).c_str());
@@ -1506,6 +1529,9 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   float pending_menu_scale_ = 0;
   std::string focus_help_;
   std::array<char, 1024> map_script_path_{};
+  int map_wave_type_ = 0;
+  int map_wave_count_ = 8;
+  float map_wave_distance_ = 35.0f;
   std::vector<std::string> staged_mods_;
   std::string map_feedback_;
   settings::RevertCountdown revert_;
