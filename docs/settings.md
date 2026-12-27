@@ -20,6 +20,10 @@ Esc, F1, B or Start.
   sections can be reset to their defaults.
 - Map Lab lists staged mod packs, runs a scenario script after boot, and offers
   quick enemy waves during a mission. See [City Ambush](city-demo.md).
+- When a mission script or staged mod pack is present, F1 opens on Map Lab so
+  its pack list and mission controls are immediately available.
+- Before the game boots, the menu shows **Before game** and **Start game**;
+  mission actions become available after boot.
 - Settings are saved when you resume.
 - With a controller, LB and RB switch sections, A selects and B goes back.
 

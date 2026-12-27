@@ -113,6 +113,8 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
         }
       }
     }
+    // A modded launch should land on its mission controls when F1 opens.
+    if (!mission_script.empty() || !staged_mods_.empty()) section_ = 6;
   }
   static SettingsDialog*& Current() { static SettingsDialog* s = nullptr; return s; }
   void Dismiss() { Close(); }
@@ -388,13 +390,16 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
       ImGui::SameLine();
       ImGui::TextUnformatted("SETTINGS");
     }
-    const bool paused = hooks_.paused && hooks_.paused();
-    const char* status = paused ? "GAME PAUSED" : "GAME RUNNING";
+    const bool running = !hooks_.game_running || hooks_.game_running();
+    const bool paused = running && hooks_.paused && hooks_.paused();
+    const char* status = !running ? "BEFORE GAME" : paused ? "GAME PAUSED" : "GAME RUNNING";
     ui::ScopedFont small_font(ui::FontRole::kSmall, metrics_);
-    const float chip_w = ImGui::CalcTextSize(status).x + ImGui::CalcTextSize(ui::icon::kPause).x + 34.0f * s;
+    const float chip_w = ImGui::CalcTextSize(status).x +
+        (running ? ImGui::CalcTextSize(ui::icon::kPause).x : 0.0f) + 34.0f * s;
     ImGui::SameLine(right_edge - chip_w);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.0f * s);
-    std::string chip = std::string(paused ? ui::icon::kPause : ui::icon::kResume) + "  " + status;
+    std::string chip = running ? std::string(paused ? ui::icon::kPause : ui::icon::kResume) + "  " + status
+                               : status;
     ui::Badge(chip.c_str(), paused ? ui::color::kGreen : ui::color::kTextDim, paused, s);
     ImGui::Dummy(ImVec2(0, 2.0f * s));
   }
@@ -444,7 +449,9 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     const float right_edge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
     bool resume = false;
     const float button_h = std::max(ImGui::GetFrameHeight() * 1.2f, 44.0f * s);
-    const std::string resume_label = std::string(ui::icon::kResume) + "  Resume";
+    const bool running = !hooks_.game_running || hooks_.game_running();
+    const std::string resume_label = std::string(ui::icon::kResume) +
+        (running ? "  Resume" : "  Start game");
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.235f, 0.878f, 0.627f, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui::color::kGreen);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::color::kGreen);
