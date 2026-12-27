@@ -123,7 +123,8 @@ also choose **Export patched BVM** to write a separate compressed file without
 changing the extracted original. Place that export at, for example,
 `mod/assets/Mission/M202/Mission.bvm` and stage the mod through the loader.
 **Inspect / edit code** lists the constructor and mission instructions with
-function labels. Select an instruction with an operand, enter replacement
+function labels and branch destinations. **Go to target** follows a selected
+main-code branch. Select an instruction with an operand, enter replacement
 bytes as hex, and use **Change operand**. The opcode and operand width stay
 fixed, so code and jump addresses do not shift. Four-byte `push` instructions
 also have a **Float32 push value** field for direct numeric edits. This is for advanced script
@@ -136,7 +137,10 @@ For a text listing, run `python tools/bvm.py path/to/Mission.bvm --code all`.
 To add code, select a **main** instruction and enter assembly in **Insert
 assembly**, then choose **Insert before**. Separate instructions with semicolons,
 for example `push_one; pop`. Operands use hex bytes, such as `push 0000803f`
-for a four-byte float constant. A `+` marks an insertion; **Remove insertion**
+for a four-byte float constant. Local labels can drive branches, for example
+`loop: push_one; jmp @loop`. Use `push 42i` for a signed decimal integer or
+`push 3.5f` for Float32. The project saves the assembly text with the compiled
+bytes, so labels remain visible when it is reopened. A `+` marks an insertion; **Remove insertion**
 reverts it. **Use in Map Lab mod** packages the insertion with the project.
 Existing relative branches and function entries are relocated to enter an
 insertion at their original target, and branches are widened when needed.

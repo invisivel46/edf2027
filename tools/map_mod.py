@@ -11,7 +11,7 @@ import shutil
 import sys
 
 from game_launch import launch_game
-from bvm import export_strings
+from bvm import assemble_code, export_strings
 from xmap import export_patch
 from xres import export_texture_overrides
 
@@ -114,6 +114,7 @@ def validate_project(data: dict) -> dict:
         replacements = edit.get("strings", {})
         operands = edit.get("operands", {})
         insertions = edit.get("insertions", {})
+        insertion_source = edit.get("insertion_source", {})
         removals = edit.get("removals", [])
         if not isinstance(source, str) or not source.strip() or Path(source).name != filename or \
                 Path(source).parent.name != data["mission"]:
@@ -138,6 +139,17 @@ def validate_project(data: dict) -> dict:
             for offset, value in insertions.items()
         ):
             raise ValueError(f"{filename} needs offset-to-hex code insertions")
+        if not isinstance(insertion_source, dict) or len(insertion_source) > len(insertions) or any(
+            offset not in insertions or not isinstance(text, str) or len(text) > 65536
+            for offset, text in insertion_source.items()
+        ):
+            raise ValueError(f"{filename} has invalid insertion source text")
+        for offset, text in insertion_source.items():
+            try:
+                if assemble_code(text) != bytes.fromhex(insertions[offset]):
+                    raise ValueError("source and bytecode differ")
+            except ValueError as error:
+                raise ValueError(f"{filename} insertion source at {offset} does not match its bytecode") from error
         if not isinstance(removals, list) or len(removals) > 10000 or any(
             not isinstance(offset, str) or not re.fullmatch(r"[0-9]+", offset) for offset in removals
         ) or len(removals) != len({int(offset) for offset in removals}):

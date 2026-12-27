@@ -12,17 +12,18 @@ from typing import Callable
 
 from bvm import (assemble_code, code_text, export_strings, functions, instructions,
                  replace_operands, replace_strings, strings)
-from bvm_reflow import rewrite_code
+from bvm_reflow import BRANCHES, rewrite_code
 from sgsl import decode
 
 
 class BvmEditor(tk.Toplevel):
     def __init__(self, parent: tk.Misc, source: Path,
                  initial: dict[int, str] | None = None,
-                 on_save: Callable[[Path, str, dict[int, str], dict[int, bytes], dict[int, bytes], set[int]], None] | None = None,
+                 on_save: Callable[[Path, str, dict[int, str], dict[int, bytes], dict[int, bytes], set[int], dict[int, str]], None] | None = None,
                  initial_operands: dict[int, bytes] | None = None,
                  initial_insertions: dict[int, bytes] | None = None,
-                 initial_removals: set[int] | None = None):
+                 initial_removals: set[int] | None = None,
+                 initial_sources: dict[int, str] | None = None):
         compressed = source.read_bytes()
         self.decoded = decode(compressed)
         self.entries = strings(self.decoded)
@@ -33,6 +34,10 @@ class BvmEditor(tk.Toplevel):
         self.operand_replacements: dict[int, bytes] = dict(initial_operands or {})
         replace_operands(self.decoded, self.operand_replacements)
         self.insertions: dict[int, bytes] = dict(initial_insertions or {})
+        self.insertion_sources: dict[int, str] = dict(initial_sources or {})
+        for offset, source_text in self.insertion_sources.items():
+            if offset not in self.insertions or assemble_code(source_text) != self.insertions[offset]:
+                raise ValueError(f"BVM insertion source at {offset:#x} does not match its bytecode")
         self.removals: set[int] = set(initial_removals or ())
         rewrite_code(replace_operands(self.decoded, self.operand_replacements),
                      self.insertions, self.removals)
@@ -139,13 +144,15 @@ class BvmEditor(tk.Toplevel):
             messagebox.showerror("Invalid BVM code", str(error), parent=self)
             return
         self.on_save(self.source, self.source_sha256, dict(self.replacements),
-                     dict(self.operand_replacements), dict(self.insertions), set(self.removals))
+                     dict(self.operand_replacements), dict(self.insertions), set(self.removals),
+                     dict(self.insertion_sources))
         messagebox.showinfo("Map Lab project", "BVM changes added to this Map Lab project. "
                             "Use Build mod to package them.", parent=self)
 
     def open_code(self) -> None:
         code = instructions(self.decoded, "constructor") + instructions(self.decoded)
         labels = {item.address: item.name for item in functions(self.decoded)}
+        main_addresses = {item.address for item in code if item.section == "main"}
         window = tk.Toplevel(self)
         window.title("Mission BVM instructions")
         window.geometry("900x650")
@@ -181,8 +188,9 @@ class BvmEditor(tk.Toplevel):
         ttk.Label(insert_row, text="Insert assembly").pack(side="left")
         insert_var = tk.StringVar()
         ttk.Entry(insert_row, textvariable=insert_var).pack(side="left", fill="x", expand=True, padx=(8, 0))
-        ttk.Label(frame, text="Separate instructions with semicolons. Example: push_one; pop. "
-                  "Operand bytes use hex, such as push 0000803f.").pack(anchor="w", pady=(0, 7))
+        ttk.Label(frame, text="Use semicolons between instructions. Labels: loop: push_one; jmp @loop. "
+                  "Constants: push 42i, push 3.5f. Raw hex remains available: push 0000803f.",
+                  wraplength=870).pack(anchor="w", pady=(0, 7))
         actions = ttk.Frame(frame)
         actions.pack(fill="x")
         visible = []
@@ -190,6 +198,12 @@ class BvmEditor(tk.Toplevel):
         def selected():
             selection = names.curselection()
             return visible[selection[0]] if selection else None
+
+        def branch_target(item):
+            if item.section != "main" or item.mnemonic not in BRANCHES:
+                return None
+            operand = self.operand_replacements.get(item.offset, item.operand)
+            return item.address + int.from_bytes(operand, "little", signed=True)
 
         def show(_event=None):
             item = selected()
@@ -204,14 +218,18 @@ class BvmEditor(tk.Toplevel):
                 remove_button.configure(state="disabled")
                 restore_button.configure(state="disabled")
                 change_button.configure(state="disabled")
+                target_button.configure(state="disabled")
                 return
             label = labels.get(item.address) if item.section == "main" else None
             detail_var.set(f"{item.section} {item.address:#x} · decoded offset {item.offset:#x} · "
                            f"opcode {item.opcode:#04x} {item.mnemonic} · {len(item.operand)} operand bytes" +
                            (f" · function {label}" if label else "") +
-                           (" · queued for removal" if item.offset in self.removals else ""))
+                           (" · queued for removal" if item.offset in self.removals else "") +
+                           (f" · target {branch_target(item):#x} "
+                            f"{labels.get(branch_target(item), '')}" if branch_target(item) is not None else ""))
             operand_var.set(self.operand_replacements.get(item.offset, item.operand).hex())
-            insert_var.set(code_text(self.insertions[item.offset]) if item.offset in self.insertions else "")
+            insert_var.set(self.insertion_sources.get(item.offset,
+                           code_text(self.insertions[item.offset]) if item.offset in self.insertions else ""))
             is_float = item.mnemonic == "push" and len(item.operand) == 4
             float_entry.configure(state="normal" if is_float and item.offset not in self.removals else "disabled")
             float_button.configure(state="normal" if is_float and item.offset not in self.removals else "disabled")
@@ -220,6 +238,7 @@ class BvmEditor(tk.Toplevel):
             remove_button.configure(state="normal" if item.section == "main" and
                                     item.offset not in self.removals else "disabled")
             restore_button.configure(state="normal" if item.offset in self.removals else "disabled")
+            target_button.configure(state="normal" if branch_target(item) in main_addresses else "disabled")
             float_var.set(f"{struct.unpack('<f', self.operand_replacements.get(item.offset, item.operand))[0]:g}"
                           if is_float else "")
 
@@ -233,13 +252,15 @@ class BvmEditor(tk.Toplevel):
             for item in visible:
                 label = labels.get(item.address, "") if item.section == "main" else ""
                 operand = self.operand_replacements.get(item.offset, item.operand)
+                target = branch_target(item)
+                target_text = (f" -> {labels.get(target, f'{target:05x}')}" if target is not None else "")
                 marker = ("R" if item.offset in self.insertions and item.offset in self.removals else
                           "-" if item.offset in self.removals else
                           "+" if item.offset in self.insertions else
                           "*" if item.offset in self.operand_replacements else " ")
                 names.insert("end", f"{marker} "
                              f"{item.section[:1]}:{item.address:05x}  {item.mnemonic:11} "
-                             f"{operand.hex():8}  {label}")
+                             f"{operand.hex():8}  {label}{target_text}")
             if visible:
                 index = next((i for i, item in enumerate(visible) if item.offset == current), 0)
                 names.selection_set(index)
@@ -300,6 +321,7 @@ class BvmEditor(tk.Toplevel):
                 messagebox.showerror("Invalid BVM insertion", str(error), parent=window)
                 return
             self.insertions = candidate
+            self.insertion_sources[item.offset] = insert_var.get()
             refresh(item.offset)
 
         def remove_insertion():
@@ -314,6 +336,7 @@ class BvmEditor(tk.Toplevel):
                     messagebox.showerror("Cannot remove insertion", str(error), parent=window)
                     return
                 self.insertions = candidate
+                self.insertion_sources.pop(item.offset, None)
                 refresh(item.offset)
 
         def remove_original():
@@ -344,6 +367,20 @@ class BvmEditor(tk.Toplevel):
                 self.removals = candidate
                 refresh(item.offset)
 
+        def go_to_target():
+            item = selected()
+            target = branch_target(item) if item else None
+            if target is None:
+                return
+            filter_var.set("")
+            index = next((index for index, entry in enumerate(visible)
+                          if entry.section == "main" and entry.address == target), None)
+            if index is not None:
+                names.selection_clear(0, "end")
+                names.selection_set(index)
+                names.see(index)
+                show()
+
         float_button = ttk.Button(float_row, text="Set float", command=set_float)
         float_button.pack(side="left")
         change_button = ttk.Button(actions, text="Change operand", command=change)
@@ -357,6 +394,8 @@ class BvmEditor(tk.Toplevel):
         remove_button.pack(side="left", padx=(7, 0))
         restore_button = ttk.Button(actions, text="Restore original", command=restore_original)
         restore_button.pack(side="left", padx=(7, 0))
+        target_button = ttk.Button(float_row, text="Go to target", command=go_to_target)
+        target_button.pack(side="right")
         names.bind("<<ListboxSelect>>", show)
         filter_var.trace_add("write", lambda *_: refresh())
         refresh()

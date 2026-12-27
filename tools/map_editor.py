@@ -820,7 +820,7 @@ class MapEditor(tk.Tk):
 
             def save_to_project(path: Path, digest: str, replacements: dict[int, str],
                                 operands: dict[int, bytes], insertions: dict[int, bytes],
-                                removals: set[int]) -> None:
+                                removals: set[int], sources: dict[int, str]) -> None:
                 self._sync_project()
                 before = self._layout_snapshot()
                 edits = self.project.setdefault("bvm_edits", {})
@@ -830,7 +830,8 @@ class MapEditor(tk.Tk):
                                         "strings": {str(offset): value for offset, value in replacements.items()},
                                         "operands": {str(offset): value.hex() for offset, value in operands.items()},
                                         "insertions": {str(offset): value.hex() for offset, value in insertions.items()},
-                                        "removals": [str(offset) for offset in sorted(removals)]}
+                                        "removals": [str(offset) for offset in sorted(removals)],
+                                        "insertion_source": {str(offset): text for offset, text in sources.items()}}
                 else:
                     edits.pop(path.name, None)
                 self._record_layout(before)
@@ -845,7 +846,8 @@ class MapEditor(tk.Tk):
                        edit.get("operands", {}).items()} if edit else None,
                       {int(offset): bytes.fromhex(value) for offset, value in
                        edit.get("insertions", {}).items()} if edit else None,
-                      {int(offset) for offset in edit.get("removals", [])} if edit else None)
+                      {int(offset) for offset in edit.get("removals", [])} if edit else None,
+                      {int(offset): text for offset, text in edit.get("insertion_source", {}).items()} if edit else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open BVM", str(error), parent=self)
 

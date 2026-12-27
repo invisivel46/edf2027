@@ -36,6 +36,34 @@ def test_assembler_roundtrip_and_invalid_operand():
         assemble_code("no_such_instruction")
 
 
+def test_assembler_local_labels_and_typed_constants():
+    raw = assemble_code("start: push 42i; push -2i; push 3.5f; jmp @start")
+    code = instructions(code_bvm(raw))
+    assert [item.mnemonic for item in code] == ["push", "push", "push", "jmp"]
+    assert [item.operand for item in code[:3]] == [b"\x2a", b"\xfe", struct.pack("<f", 3.5)]
+    assert code[-1].address + int.from_bytes(code[-1].operand, "little", signed=True) == 0
+    assert assemble_code("push 3f") == b"\x55\x3f"  # legacy hex stays hex
+    assert assemble_code("push_one // explanation; ignored\npop") == b"\x33\x02"
+    with pytest.raises(ValueError, match="duplicate BVM label"):
+        assemble_code("loop: pop; loop: ret")
+    with pytest.raises(ValueError, match="has no instruction"):
+        assemble_code("jmp @missing; ret")
+    with pytest.raises(ValueError, match="cannot use label"):
+        assemble_code("push @start; start: ret")
+
+
+def test_assembler_widens_long_label_branch_and_rewriter_keeps_local_target():
+    source = "jmp @end; " + "push_one; " * 130 + "end: ret"
+    raw = assemble_code(source)
+    code = instructions(code_bvm(raw))
+    assert code[0].opcode == 0xa8
+    assert code[0].address + int.from_bytes(code[0].operand, "little", signed=True) == code[-1].address
+    inserted = rewrite_code(code_bvm(b"\x33\x2a"), {0x60: raw})
+    updated = instructions(inserted)
+    assert updated[0].address + int.from_bytes(updated[0].operand, "little", signed=True) == updated[131].address
+    assert updated[131].mnemonic == "ret"
+
+
 def test_insertion_promotes_branch_and_moves_table_pointers():
     original = code_bvm(bytes((0x68, 122)) + b"\x33" * 120 + b"\x2a")
     before = instructions(original)
@@ -73,11 +101,15 @@ def test_project_packages_insertion_without_touching_source(tmp_path):
                "spawns": [], "script": "",
                "bvm_edits": {"Mission.bvm": {"source_path": str(source),
                                                "source_sha256": hashlib.sha256(compressed).hexdigest(),
-                                               "insertions": {"96": assemble_code("push_one; pop").hex()}}}}
+                                               "insertions": {"96": assemble_code("push_one; pop").hex()},
+                                               "insertion_source": {"96": "entry: push_one; pop"}}}}
     output = build_project_mod(project, tmp_path / "mod", "script-insertion")
     staged = decode((output / "assets/Mission/M202/Mission.bvm").read_bytes())
     assert [x.mnemonic for x in instructions(staged)] == ["push_one", "pop", "push_one", "ret"]
     assert source.read_bytes() == compressed
+    project["bvm_edits"]["Mission.bvm"]["insertion_source"]["96"] = "push_one; ret"
+    with pytest.raises(ValueError, match="does not match its bytecode"):
+        validate_project(project)
 
 
 def test_rejects_non_instruction_insertion_and_invalid_branch():

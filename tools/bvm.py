@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import hashlib
+import math
 from pathlib import Path
+import re
 import struct
 
 from sgsl import decode, encode_literals
@@ -65,20 +67,56 @@ for _base, _name in _SIZED.items():
 
 
 def assemble_code(script: str) -> bytes:
-    """Assemble semicolon or newline separated BVM mnemonics and hex operands."""
+    """Assemble BVM mnemonics, local labels, hex operands and typed push values.
+
+    Hex remains the default operand syntax. A push operand ending in `i` is a
+    signed decimal integer; one with a decimal point ending in `f` is Float32. Branches may
+    target `@label` within this insertion block.
+    """
     simple = {name: (opcode, width) for opcode, (name, width) in _SIMPLE.items()}
     sized = {name: opcode for opcode, name in _SIZED.items()}
-    output = bytearray()
-    for line in script.replace(";", "\n").splitlines():
-        line = line.split("//", 1)[0].strip()
+    branches = {"jmpf", "jmpt", "jmp", "call", "jmpne", "jmpe"}
+    lines: list[tuple[int, bytes, str | None]] = []
+    labels: dict[str, int] = {}
+    uncommented = "\n".join(line.split("//", 1)[0] for line in script.splitlines())
+    for line in uncommented.replace(";", "\n").splitlines():
+        line = line.strip()
+        while match := re.match(r"^([A-Za-z_][A-Za-z_0-9]*):\s*", line):
+            label = match.group(1).lower()
+            if label in labels:
+                raise ValueError(f"duplicate BVM label {label}")
+            labels[label] = len(lines)
+            line = line[match.end():]
         if not line:
             continue
         parts = line.split(None, 1)
-        name, raw = parts[0].lower(), (parts[1] if len(parts) > 1 else "").strip().removeprefix("0x")
-        try:
-            operand = bytes.fromhex(raw)
-        except ValueError as error:
-            raise ValueError(f"{name} needs a hex operand") from error
+        name, raw = parts[0].lower(), (parts[1] if len(parts) > 1 else "").strip()
+        target = None
+        if raw.startswith("@"):
+            if name not in branches or not re.fullmatch(r"@[A-Za-z_][A-Za-z_0-9]*", raw):
+                raise ValueError(f"{name} cannot use label operand {raw}")
+            target = raw[1:].lower()
+            operand = b"\0"  # promote the relative branch if one byte is too short
+        elif name == "push" and re.fullmatch(r"[+-]?[0-9]+i", raw):
+            value = int(raw[:-1])
+            width = next((size for size in (1, 2, 4)
+                          if -(1 << (size * 8 - 1)) <= value < (1 << (size * 8 - 1))), None)
+            if width is None:
+                raise ValueError("push decimal value exceeds 32 bits")
+            operand = value.to_bytes(width, "little", signed=True)
+        elif name == "push" and re.fullmatch(r"[+-]?(?:[0-9]+\.[0-9]*|\.[0-9]+)f", raw):
+            value = float(raw[:-1])
+            if not math.isfinite(value):
+                raise ValueError("push float must be finite")
+            try:
+                operand = struct.pack("<f", value)
+            except OverflowError as error:
+                raise ValueError("push float exceeds Float32 range") from error
+        else:
+            try:
+                operand = bytes.fromhex(raw.removeprefix("0x"))
+            except ValueError as error:
+                raise ValueError(f"{name} needs a hex operand") from error
         if name in simple:
             opcode, width = simple[name]
             if len(operand) != width:
@@ -90,10 +128,48 @@ def assemble_code(script: str) -> bytes:
             opcode = sized[name] | {0: 0, 1: 0x40, 2: 0x80, 4: 0xc0}[width]
         else:
             raise ValueError(f"unknown BVM mnemonic {name}")
+        lines.append((opcode, operand, target))
+    if not lines:
+        raise ValueError("BVM assembly is empty")
+    for target in (target for _, _, target in lines if target is not None):
+        if target not in labels or labels[target] >= len(lines):
+            raise ValueError(f"BVM label @{target} has no instruction")
+
+    widths = [len(operand) for _, operand, _ in lines]
+    for _ in range(len(lines) * 2 + 1):
+        positions = []
+        cursor = 0
+        for width in widths:
+            positions.append(cursor)
+            cursor += 1 + width
+        grown = False
+        for index, (_, _, target) in enumerate(lines):
+            if target is None:
+                continue
+            delta = positions[labels[target]] - positions[index]
+            width = widths[index]
+            if -(1 << (width * 8 - 1)) <= delta < (1 << (width * 8 - 1)):
+                continue
+            larger = next((size for size in (2, 4) if size > width and
+                           -(1 << (size * 8 - 1)) <= delta < (1 << (size * 8 - 1))), None)
+            if larger is None:
+                raise ValueError("BVM label displacement exceeds 32 bits")
+            widths[index] = larger
+            grown = True
+        if not grown:
+            break
+    else:
+        raise ValueError("BVM label relocation did not converge")
+
+    output = bytearray()
+    for index, (opcode, operand, target) in enumerate(lines):
+        if target is not None:
+            width = widths[index]
+            delta = positions[labels[target]] - positions[index]
+            opcode = (opcode & 0x3f) | {1: 0x40, 2: 0x80, 4: 0xc0}[width]
+            operand = delta.to_bytes(width, "little", signed=True)
         output.append(opcode)
         output.extend(operand)
-    if not output:
-        raise ValueError("BVM assembly is empty")
     return bytes(output)
 
 
