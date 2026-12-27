@@ -106,7 +106,10 @@ embedded models and the number of objects for format inspection.
 
 **Build mod** packages the current project into a new mod folder. It exports
 the changed map under `assets/`, the scenario under `scripts/mission.cfg`, and
-a `mod.json` manifest. Place the new folder under your mods folder to use it
+a `mod.json` manifest. The builder writes into a temporary folder beside the
+chosen output and publishes the mod only after every asset succeeds; a failed
+build leaves no partial mod at the requested path. Place the new folder under
+your mods folder to use it
 with `tools/mods.py`.
 
 ### Replace map textures

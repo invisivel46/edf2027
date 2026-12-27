@@ -60,6 +60,21 @@ class MapModTests(unittest.TestCase):
             validate_project({"format": "edf2027-map-v1", "name": "Test",
                               "mission": "Map01", "spawns": []})
 
+    def test_failed_build_leaves_no_partial_mod_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "mods" / "broken"
+            project = {"format": "edf2027-map-v1", "name": "Broken",
+                       "mission": "M202", "spawns": [], "script": "",
+                       "bvm_edits": {"Mission.bvm": {
+                           "source_path": str(root / "M202" / "Mission.bvm"),
+                           "source_sha256": "0" * 64,
+                           "strings": {"1": "A"}}}}
+            with self.assertRaises(OSError):
+                build_project_mod(project, output, "broken")
+            self.assertFalse(output.exists())
+            self.assertEqual(list(output.parent.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

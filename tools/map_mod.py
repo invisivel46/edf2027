@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sys
+import tempfile
 
 from game_launch import launch_game
 from bvm import assemble_code, export_strings
@@ -221,40 +222,53 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
         if map_source.parent.name.casefold() != asset.parts[0].casefold() or \
                 map_source.name.casefold() != asset.parts[1].casefold():
             raise ValueError("selected .xMap does not match project map_asset")
-    output.mkdir(parents=True)
-    if changes or clones or removed:
-        destination = output / "assets" / Path(*asset.parts)
-        export_patch(map_source, destination,
-                     {int(key): tuple(value) for key, value in changes.items()},
-                     [(clone["source_index"], tuple(clone["transform"])) for clone in clones],
-                     removed)
-    if textures:
-        source_res = map_source.with_suffix(".xRes")
-        if not source_res.is_file():
-            raise ValueError("the companion .xRes is needed for texture overrides")
-        destination = output / "assets" / Path(*asset.parts).with_suffix(".xRes")
-        export_texture_overrides(source_res, destination,
-                                 {name: Path(path) for name, path in textures.items()},
-                                 project["res_sha256"])
-    for filename, edit in project.get("bvm_edits", {}).items():
-        source_bvm = Path(edit["source_path"])
-        destination = output / "assets" / "Mission" / project["mission"] / filename
-        export_strings(source_bvm, destination,
-                       {int(offset): value for offset, value in edit.get("strings", {}).items()},
-                       edit["source_sha256"],
-                       {int(offset): bytes.fromhex(value) for offset, value in
-                        edit.get("operands", {}).items()},
-                       {int(offset): bytes.fromhex(value) for offset, value in
-                        edit.get("insertions", {}).items()},
-                       {int(offset) for offset in edit.get("removals", [])})
-    if project["spawns"] or project.get("script", "").strip():
-        script = output / "scripts" / "mission.cfg"
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(compile_script(project), encoding="utf-8")
-    manifest = {"format": "edf2027-mod-v1", "id": mod_id,
-                "name": project["name"], "version": "1.0", "requires": [],
-                "target_mission": project["mission"]}
-    (output / "mod.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    working = Path(tempfile.mkdtemp(prefix=f".{output.name}.building-", dir=output.parent))
+    try:
+        if working.resolve().parent != output.parent:
+            raise RuntimeError("temporary mod folder escaped the output parent")
+        if changes or clones or removed:
+            destination = working / "assets" / Path(*asset.parts)
+            export_patch(map_source, destination,
+                         {int(key): tuple(value) for key, value in changes.items()},
+                         [(clone["source_index"], tuple(clone["transform"])) for clone in clones],
+                         removed)
+        if textures:
+            source_res = map_source.with_suffix(".xRes")
+            if not source_res.is_file():
+                raise ValueError("the companion .xRes is needed for texture overrides")
+            destination = working / "assets" / Path(*asset.parts).with_suffix(".xRes")
+            export_texture_overrides(source_res, destination,
+                                     {name: Path(path) for name, path in textures.items()},
+                                     project["res_sha256"])
+        for filename, edit in project.get("bvm_edits", {}).items():
+            source_bvm = Path(edit["source_path"])
+            destination = working / "assets" / "Mission" / project["mission"] / filename
+            export_strings(source_bvm, destination,
+                           {int(offset): value for offset, value in edit.get("strings", {}).items()},
+                           edit["source_sha256"],
+                           {int(offset): bytes.fromhex(value) for offset, value in
+                            edit.get("operands", {}).items()},
+                           {int(offset): bytes.fromhex(value) for offset, value in
+                            edit.get("insertions", {}).items()},
+                           {int(offset) for offset in edit.get("removals", [])})
+        if project["spawns"] or project.get("script", "").strip():
+            script = working / "scripts" / "mission.cfg"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(compile_script(project), encoding="utf-8")
+        manifest = {"format": "edf2027-mod-v1", "id": mod_id,
+                    "name": project["name"], "version": "1.0", "requires": [],
+                    "target_mission": project["mission"]}
+        (working / "mod.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if output.exists():
+            raise ValueError("mod output folder already exists")
+        working.rename(output)
+    except BaseException:
+        if working.exists():
+            if working.resolve().parent != output.parent:
+                raise RuntimeError("temporary mod folder escaped the output parent")
+            shutil.rmtree(working)
+        raise
     return output
 
 
