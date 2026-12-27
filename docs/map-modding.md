@@ -113,6 +113,13 @@ for removal, or restores them if already removed; removed objects appear as red
 crosses. It deletes selected duplicates. **Revert moves** resets the position
 of selected originals. The project's JSON stores moves, additions, removals,
 the SHA-256 of the source map, and its local path.
+**3D bounds** opens an isometric neighborhood around the selected object using
+each model's cached X/Z extent and height. Change the radius or view angle,
+click a bound to select its map object, and use **Raise 5**, **Lower 5**, or the
+rotation buttons to edit its transform. These edits use the same Undo history.
+Use **Refresh** after edits made in the main Map Lab window while this view is open.
+The view draws the nearest 260 bounds for responsiveness; it is a placement
+preview of model extents, not the game's textured mesh rendering.
 To place several copies of a model, choose it under **Model**, enable **Stamp
 model**, and left-click the map. **Snap 10** also applies to stamped positions.
 Each stamp uses a compatible original instance as its template; the status line

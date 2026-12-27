@@ -46,8 +46,9 @@ def test_painted_textures_become_mod_overrides(tmp_path):
     try:
         editor = MapEditor()
     except tk.TclError as error:
-        if "display" in str(error).lower():
-            pytest.skip("Tk display unavailable")
+        if any(part in str(error).lower() for part in
+               ("display", "tcl_findlibrary", "usable tk.tcl")):
+            pytest.skip(f"Tk unavailable: {error}")
         raise
     editor.withdraw()
     try:

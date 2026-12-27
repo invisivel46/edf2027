@@ -18,6 +18,7 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_script_check import check_script
 from map_history import LayoutHistory
+from map_iso import box_faces, camera_axes, iso_point
 from game_catalog import mission_map
 from map_selection import (ScriptMarker, move_script_marker, move_transforms, rotate_transforms,
                            script_markers, select_rectangle)
@@ -193,6 +194,7 @@ class MapEditor(tk.Tk):
         ttk.Button(group_actions, text="Duplicate group", command=self.duplicate_map_group).pack(side="left")
         ttk.Button(group_actions, text="Rotate -90°", command=lambda: self.rotate_map_group(-90)).pack(side="left", padx=(5, 0))
         ttk.Button(group_actions, text="Rotate +90°", command=lambda: self.rotate_map_group(90)).pack(side="left", padx=(5, 0))
+        ttk.Button(group_actions, text="3D bounds", command=self.open_3d_view).pack(side="left", padx=(5, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -1395,6 +1397,140 @@ class MapEditor(tk.Tk):
                 self.draw()
         if self._resource_loading:
             self.after(150, self._poll_resources)
+
+    def open_3d_view(self) -> tk.Toplevel | None:
+        if not self.map_instances:
+            messagebox.showinfo("3D view", "Open an extracted .xMap first.", parent=self)
+            return None
+        if not self.map_profiles:
+            messagebox.showinfo("3D view", "Wait for the companion .xRes model bounds to load.", parent=self)
+            return None
+        source = self.map_source
+        if self.map_selected is not None:
+            camera = list(self._map_transform(self.map_selected)[:3])
+        else:
+            x, z = self._world_raw(self.canvas.winfo_width() / 2, self.canvas.winfo_height() / 2)
+            camera = [x, 0.0, z]
+        window = tk.Toplevel(self)
+        window.title("Map Lab isometric model bounds")
+        window.geometry("1000x690")
+        panel = ttk.Frame(window, padding=10)
+        panel.pack(fill="both", expand=True)
+        toolbar = ttk.Frame(panel)
+        toolbar.pack(fill="x", pady=(0, 8))
+        radius_var = tk.DoubleVar(value=250)
+        angle_var = tk.StringVar(value="0°")
+        info_var = tk.StringVar()
+        ttk.Label(toolbar, text="Radius").pack(side="left")
+        ttk.Scale(toolbar, from_=80, to=700, variable=radius_var, orient="horizontal",
+                  length=150, command=lambda _: redraw()).pack(side="left", padx=(7, 15))
+        ttk.Label(toolbar, text="View").pack(side="left")
+        angle = ttk.Combobox(toolbar, textvariable=angle_var,
+                             values=("0°", "90°", "180°", "270°"), state="readonly", width=6)
+        angle.pack(side="left", padx=(7, 15))
+        angle.bind("<<ComboboxSelected>>", lambda _: redraw())
+
+        def center_selected() -> None:
+            if self.map_selected is not None and self.map_source == source:
+                camera[:] = self._map_transform(self.map_selected)[:3]
+                redraw()
+
+        ttk.Button(toolbar, text="Center selected", command=center_selected).pack(side="left")
+        ttk.Button(toolbar, text="Refresh", command=lambda: redraw()).pack(side="left", padx=(7, 0))
+        canvas = tk.Canvas(panel, bg="#101d29", highlightthickness=1,
+                           highlightbackground="#35505c")
+        canvas.pack(fill="both", expand=True)
+        canvas.bind("<Configure>", lambda _: redraw())
+        ttk.Label(panel, textvariable=info_var).pack(anchor="w", pady=(7, 0))
+        edit_bar = ttk.Frame(panel)
+        edit_bar.pack(fill="x", pady=(6, 0))
+
+        def edit_selected(height: float = 0, yaw: float = 0) -> None:
+            if self.map_selected is None or self.map_source != source:
+                return
+            index = self.map_selected
+            current = self._map_transform(index)
+            self.mode_var.set("Map objects")
+            self._select_map(index)
+            self.y_var.set(str(current[1] + height))
+            self.ry_var.set(str(current[4] + yaw))
+            self.apply()
+            redraw()
+
+        for label, height, yaw in (("Lower 5", -5, 0), ("Raise 5", 5, 0),
+                                   ("Rotate -90°", 0, -90), ("Rotate +90°", 0, 90)):
+            ttk.Button(edit_bar, text=label,
+                       command=lambda h=height, y=yaw: edit_selected(h, y)).pack(side="left", padx=(0, 7))
+        ttk.Label(edit_bar, text="Click a model bound to select it. Undo works in Map Lab.").pack(side="left")
+
+        def redraw() -> None:
+            canvas.delete("all")
+            if self.map_source != source:
+                info_var.set("The source map changed. Reopen this view for the new map.")
+                return
+            width, height = canvas.winfo_width(), canvas.winfo_height()
+            if width < 2 or height < 2:
+                return
+            radius = max(80, radius_var.get())
+            scale = min(width / (radius * 3), height / (radius * 2))
+            origin = (width / 2, height * .64)
+            turn = int(angle_var.get().rstrip("°")) // 90
+            for distance in range(-int(radius), int(radius) + 1, 50):
+                for along_x in (True, False):
+                    start = (camera[0] - radius, camera[1], camera[2] + distance) if along_x else (
+                        camera[0] + distance, camera[1], camera[2] - radius)
+                    end = (camera[0] + radius, camera[1], camera[2] + distance) if along_x else (
+                        camera[0] + distance, camera[1], camera[2] + radius)
+                    a = iso_point(*start, camera, origin, scale, turn)
+                    b = iso_point(*end, camera, origin, scale, turn)
+                    canvas.create_line(*a, *b, fill="#263a46")
+            nearby = []
+            removed = set(self.project.get("map_removed", []))
+            changed = self.project.get("map_changes", {})
+            for index in range(self._map_total()):
+                if index in removed:
+                    continue
+                transform = self._map_transform(index)
+                distance = max(abs(transform[0] - camera[0]), abs(transform[2] - camera[2]))
+                if distance > radius:
+                    continue
+                profile = self._profile_for(index)
+                if profile is None:
+                    continue
+                dx, dz = camera_axes(transform[0] - camera[0], transform[2] - camera[2], turn)
+                nearby.append((distance, dx + dz, index, profile, transform))
+            nearby.sort(key=lambda item: item[0])
+            visible = sorted(nearby[:260], key=lambda item: item[1])
+            for _, _, index, profile, transform in visible:
+                sides, top = box_faces(profile, transform, tuple(camera), origin, scale, turn)
+                selected = index == self.map_selected
+                edited = str(index) in changed or index >= len(self.map_instances)
+                top_color = "#42d5c6" if selected else "#c29261" if edited else "#708d9b"
+                side_color = "#21867e" if selected else "#745536" if edited else "#3d5865"
+                tag = f"mapobj_{index}"
+                for side_number, (_, polygon) in enumerate(sides):
+                    canvas.create_polygon(*polygon, fill=side_color if side_number % 2 else "#304b57",
+                                          outline="#172d36", tags=(tag,))
+                canvas.create_polygon(*top, fill=top_color, outline="#b7cbd0" if selected else "#405963",
+                                      width=2 if selected else 1, tags=(tag,))
+            info_var.set(f"{len(visible)} model bounds near X {camera[0]:.0f}, Z {camera[2]:.0f}"
+                         + (f"  |  selected #{self.map_selected}" if self.map_selected is not None else ""))
+
+        def select_from_view(_: tk.Event) -> None:
+            if self.map_source != source:
+                return
+            for tag in canvas.gettags("current"):
+                if tag.startswith("mapobj_"):
+                    index = int(tag[7:])
+                    self.mode_var.set("Map objects")
+                    self._select_map(index, center=True)
+                    camera[:] = self._map_transform(index)[:3]
+                    redraw()
+                    break
+
+        canvas.bind("<Button-1>", select_from_view)
+        window.after(0, redraw)
+        return window
 
     def open_textures(self) -> None:
         if not self.map_source:
