@@ -11,7 +11,28 @@ import json
 from pathlib import Path
 
 from map_mod import build_project_mod, validate_project
-from xmap import read, instances
+from xmap import read, instances, instance_models
+
+
+STREET_PROPS = (
+    ("tree5.dxm", 341, -151),
+    ("gaito.dxm", 331, -150),
+    ("roadsign02.dxm", 343, -141),
+    ("tyari_03.dxm", 354, -141),
+)
+
+
+def street_prop_indices(objects, models: list[str]) -> list[int]:
+    """Locate the clearable corner near the first wave without relying on record order."""
+    selected = []
+    for name, x, z in STREET_PROPS:
+        matches = sorted(((obj.x - x) ** 2 + (obj.z - z) ** 2, obj.index)
+                         for obj in objects if models[obj.index].casefold() == name and
+                         obj.extra == 0xFFFFFFFF)
+        if not matches or matches[0][0] > 4 or matches[0][1] in selected:
+            raise ValueError(f"Map01 lacks the expected clearable {name} near {x}, {z}")
+        selected.append(matches[0][1])
+    return selected
 
 
 def create_project(source: Path) -> dict:
@@ -19,15 +40,10 @@ def create_project(source: Path) -> dict:
         raise ValueError("the city demo needs Map01/Map01.xMap")
     data, _ = read(source)
     objects = instances(data)
-    if len(objects) < 4:
-        raise ValueError("Map01 has too few objects for this demo")
-    # A small street-corner remix uses only tested transform fields. The map
-    # keeps all original objects, models, collision data and indices intact.
-    offsets = ((25, 0), (-20, 12), (15, 20), (-12, -18))
-    moves = {}
-    for obj, (dx, dz) in zip(objects[:4], offsets):
-        moves[str(obj.index)] = [obj.x + dx, obj.y, obj.z + dz,
-                                  obj.rx, obj.ry, obj.rz]
+    models = instance_models(data)
+    # Clear a handful of unlinked street props from the first wave's corner.
+    # The surrounding buildings, road geometry, and unrelated props remain.
+    cleared = street_prop_indices(objects, models)
     project = {
         "format": "edf2027-map-v1",
         "name": "City Ambush",
@@ -45,7 +61,7 @@ def create_project(source: Path) -> dict:
         "map_asset": "Map01/Map01.xMap",
         "map_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "map_source_path": str(source.resolve()),
-        "map_changes": moves,
+        "map_removed": cleared,
     }
     return validate_project(project)
 
