@@ -127,6 +127,17 @@ def _check(words: list[str]) -> str | None:
             return "waitnear radius must be 0.1..100000"
         if len(args) == 4 and not _duration(args[3]):
             return "waitnear timeout must be a duration of at most 3600 seconds"
+    elif name == "whennear":
+        if len(args) < 4:
+            return "whennear needs x z radius and a command"
+        if not all(_number(value, -100000, 100000) for value in args[:2]):
+            return "whennear x z must each be within +/-100000"
+        if not _number(args[2], 0.1, 100000):
+            return "whennear radius must be 0.1..100000"
+        if args[3].casefold() in ("wait", "waitmission", "waitnear", "waitclear",
+                                  "requiremission", "modbegin", "whennear"):
+            return "whennear needs an immediate command such as spawn, place, or mark"
+        return _check(args[3:])
     elif name == "wait":
         if len(args) != 1 or not _duration(args[0]):
             return "wait needs one duration of at most 3600 seconds"

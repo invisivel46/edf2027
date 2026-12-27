@@ -25,13 +25,15 @@ def script_markers(script: str) -> list[ScriptMarker]:
         if not words:
             continue
         kind = words[0].casefold()
-        if kind == "waitnear" and len(words) in (4, 5):
+        if (kind == "waitnear" and len(words) in (4, 5)) or \
+                (kind == "whennear" and len(words) >= 5):
             try:
                 x, z, radius = map(float, words[1:4])
             except ValueError:
                 continue
             if all(math.isfinite(value) for value in (x, z, radius)) and radius > 0:
-                markers.append(ScriptMarker(number, kind, "zone", x, z, radius))
+                label = "zone" if kind == "waitnear" else f"event: {words[4]}"
+                markers.append(ScriptMarker(number, kind, label, x, z, radius))
         elif kind == "place" and len(words) in (5, 6):
             try:
                 x, y, z = map(float, words[2:5])
@@ -57,7 +59,7 @@ def move_script_marker(line: str, marker: ScriptMarker, x: float, z: float) -> s
     if not all(math.isfinite(value) and abs(value) <= 100000 for value in (x, z)):
         raise ValueError("script position must be finite and within +/-100000")
     words = list(re.finditer(r"\S+", line))
-    indices = {"waitnear": (1, 2), "place": (2, 4), "spawn": (3, 5)}
+    indices = {"waitnear": (1, 2), "whennear": (1, 2), "place": (2, 4), "spawn": (3, 5)}
     if marker.kind not in indices:
         raise ValueError("unsupported script map marker")
     x_index, z_index = indices[marker.kind]
@@ -72,7 +74,7 @@ def move_script_marker(line: str, marker: ScriptMarker, x: float, z: float) -> s
 def script_zones(script: str) -> list[tuple[float, float, float]]:
     """Find simple waitnear commands for the editor's map preview."""
     return [(marker.x, marker.z, marker.radius) for marker in script_markers(script)
-            if marker.kind == "waitnear"]
+            if marker.kind in ("waitnear", "whennear")]
 
 
 def script_objects(script: str) -> list[tuple[str, float, float]]:

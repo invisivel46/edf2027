@@ -69,3 +69,10 @@ def test_valid_mission_and_debug_commands():
               "god on; ammo refill\neffects 5 30 1.5 2\nstats all\n"
               "mark wave start\nexec extra.cfg\n")
     assert check_script(script) == []
+
+
+def test_independent_area_event_checks_zone_and_nested_command():
+    assert check_script("whennear 456 -124 50 spawn ant 6 340 0 -150") == []
+    assert "radius" in check_script("whennear 456 -124 0 spawn ant 6 340 0 -150")[0].message
+    assert "spawn count" in check_script("whennear 456 -124 50 spawn ant 0 340 0 -150")[0].message
+    assert "immediate" in check_script("whennear 456 -124 50 wait 2s")[0].message

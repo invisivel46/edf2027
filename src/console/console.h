@@ -69,6 +69,13 @@ struct Runner {
   uint32_t execs = 0;               // nested exec count (loop guard)
 };
 
+struct WhenNearAction {
+  int mission = 0;
+  float x = 0, z = 0, radius = 0;
+  std::string command;
+  std::string source;
+};
+
 struct OutputLine {
   Severity severity;
   std::string text;
@@ -147,6 +154,7 @@ class Service {
   Registry registry_;
   History history_;
   std::deque<std::unique_ptr<Runner>> runners_;
+  std::vector<WhenNearAction> when_near_;  // engine-thread one-shot area events
   std::multimap<uint64_t, std::pair<std::string, std::string>> at_;  // script tick -> (command, source)
   std::deque<OutputLine> output_;
   uint64_t output_generation_ = 0;

@@ -276,6 +276,8 @@ class MapEditor(tk.Tk):
         ttk.Button(script_actions, text="Area wave", command=self.insert_area_wave).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Place object", command=self.insert_object).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Wave timeline", command=self.open_wave_timeline).pack(side="left", padx=(5, 0))
+        ttk.Button(side, text="Independent area wave",
+                   command=lambda: self.insert_area_wave(independent=True)).pack(anchor="w", pady=(4, 0))
         script_header = ttk.Frame(side)
         script_header.pack(fill="x", pady=(18, 5))
         ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -410,13 +412,14 @@ class MapEditor(tk.Tk):
             for marker in script_markers(self.script_text.get("1.0", "end-1c")):
                 dx, dz = self.script_drag_delta if marker == self.script_drag_marker else (0, 0)
                 x, z = marker.x + dx, marker.z + dz
-                if marker.kind == "waitnear":
+                if marker.kind in ("waitnear", "whennear"):
                     radius = marker.radius
                     px, py = self._point(x, z)
                     r = radius * self.scale
-                    c.create_oval(px-r, py-r, px+r, py+r, outline="#6ee9a1", width=2, dash=(5, 3))
-                    c.create_oval(px-5, py-5, px+5, py+5, fill="#6ee9a1", outline="#101d29")
-                    c.create_text(px+r+6, py, anchor="w", text=f"zone r{radius:g} · line {marker.line}", fill="#6ee9a1")
+                    color = "#6ee9a1" if marker.kind == "waitnear" else "#ffbd69"
+                    c.create_oval(px-r, py-r, px+r, py+r, outline=color, width=2, dash=(5, 3))
+                    c.create_oval(px-5, py-5, px+5, py+5, fill=color, outline="#101d29")
+                    c.create_text(px+r+6, py, anchor="w", text=f"{marker.label} r{radius:g} · line {marker.line}", fill=color)
                 elif marker.kind == "place":
                     px, py = self._point(x, z)
                     hx, hy = self._script_marker_handle(marker, x, z)
@@ -944,7 +947,7 @@ class MapEditor(tk.Tk):
         self.status_var.set("Inserted a player area trigger. Add its commands on the following lines.")
         self.draw()
 
-    def insert_area_wave(self) -> None:
+    def insert_area_wave(self, independent: bool = False) -> None:
         if self.mode_var.get() != "Scenario":
             self.mode_var.set("Scenario")
         try:
@@ -964,9 +967,14 @@ class MapEditor(tk.Tk):
         insert = self.script_text.index("insert")
         if self.script_text.get(f"{insert} linestart", insert).strip():
             self.script_text.insert("insert", "\n")
-        self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n"
-                              f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
-        self.status_var.set(f"Added a {count} × {enemy} wave when player 1 enters the area.")
+        if independent:
+            self.script_text.insert("insert", f"whennear {x:g} {z:g} {radius:g} "
+                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
+            self.status_var.set(f"Armed an independent {count} × {enemy} area wave.")
+        else:
+            self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n"
+                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
+            self.status_var.set(f"Added a {count} × {enemy} wave when player 1 enters the area.")
         self.draw()
 
     def insert_object(self) -> None:

@@ -40,6 +40,15 @@ def test_waitnear_zones_only_include_valid_commands():
     ]
 
 
+def test_whennear_zone_can_move_without_changing_event_command():
+    script = "whennear 10 -20 30 spawn ant 6 340 0 -150\n"
+    assert script_zones(script) == [(10, -20, 30)]
+    marker = script_markers(script)[0]
+    assert (marker.kind, marker.label) == ("whennear", "event: spawn")
+    assert move_script_marker(script.strip(), marker, 40, 50) == \
+        "whennear 40 50 30 spawn ant 6 340 0 -150"
+
+
 def test_place_objects_preview_only_finite_commands():
     assert script_objects("// place rock 1 2 3\nplace tank 10 0 -20 90\n"
                           "place rock nan 0 5\nplace soldier 4 2 8\n") == [

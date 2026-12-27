@@ -402,11 +402,27 @@ void Service::PumpRunners(ExecContext& base_ctx) {
       Execute(command, ctx);
     }
   }
-  std::lock_guard lock(mutex_);
-  std::erase_if(runners_, [&](const std::unique_ptr<Runner>& runner) {
-    return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission &&
-           !runner->wait_near && !runner->wait_clear;
+  {
+    std::lock_guard lock(mutex_);
+    std::erase_if(runners_, [&](const std::unique_ptr<Runner>& runner) {
+      return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission &&
+             !runner->wait_near && !runner->wait_clear;
+    });
+  }
+  std::vector<WhenNearAction> ready;
+  const int mission = CurrentMissionId();
+  std::erase_if(when_near_, [&](WhenNearAction& action) {
+    if (!in_mission || action.mission != mission) return true;
+    if (!GamePlayerNear(*base_ctx.frame, action.x, action.z, action.radius)) return false;
+    ready.push_back(std::move(action));
+    return true;
   });
+  for (auto& action : ready) {
+    Print(Severity::kInfo, "whennear: player entered area at tick " + std::to_string(tick));
+    ExecContext ctx = base_ctx;
+    ctx.source = action.source + ":whennear";
+    Execute(action.command, ctx);
+  }
 }
 
 void Service::EngineStepBegin(PPCContext& ctx, uint8_t* base, uint32_t steps) {
@@ -593,6 +609,32 @@ void Service::RegisterBuiltins() {
            ctx.runner->near_radius = float(in.number(2));
            const uint64_t timeout = in.has(3) ? *ParseDuration(in.str(3)) : 0;
            ctx.runner->near_deadline = timeout ? ctx.frame->tick + timeout : 0;
+         }});
+  r.Add({.name = "whennear", .usage = "whennear <x> <z> <radius> <command...>",
+         .help = "Run one command once when player 1 enters this X/Z circle; later script lines continue",
+         .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "radius", .type = ArgType::Float, .min = 0.1, .max = 100000},
+                  {.name = "command"}}, .flags = kEngine, .max_args = 4096,
+         .handler = [this, host](Invocation& in) {
+           auto& ctx = host(in);
+           if (!ctx.frame || !in_mission_.load(std::memory_order_relaxed) || !CurrentMissionId()) {
+             in.Error("whennear: arm this event during a mission (use waitmission first)");
+             return;
+           }
+           const auto words = Tokenize(in.rest(3));
+           if (words.empty()) { in.Error("whennear: command is empty"); return; }
+           const auto name = Lower(words.front());
+           if (name == "wait" || name == "waitmission" || name == "waitnear" ||
+               name == "waitclear" || name == "requiremission" || name == "modbegin" ||
+               name == "whennear") {
+             in.Error("whennear: command must run immediately (spawn, place, mark, etc.)");
+             return;
+           }
+           if (when_near_.size() >= 128) { in.Error("whennear: at most 128 pending area events"); return; }
+           when_near_.push_back({CurrentMissionId(), float(in.number(0)), float(in.number(1)),
+                                 float(in.number(2)), in.rest(3), ctx.source});
+           in.Print("whennear: armed area event for " + edf::MissionLabel(CurrentMissionId()));
          }});
   r.Add({.name = "waitclear", .usage = "waitclear [max_remaining] [timeout]",
          .help = "Pause a script until live invaders fall to the given count (default 0)",

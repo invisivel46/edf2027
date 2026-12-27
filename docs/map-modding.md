@@ -43,6 +43,14 @@ area. Script lines run in order, after the timed placements. The
 **Area wave** inserts both a `waitnear` trigger and a fixed-coordinate `spawn`
 line using the type, count, and X/Y/Z fields in the inspector. Choose a radius
 in the dialog. The wave runs when player 1 enters the circle.
+**Independent area wave** inserts a one-line `whennear` event. It lets later
+script lines run while that circle waits for player 1, so several locations can
+arm waves at the same time. The canvas draws these one-shot zones in orange.
+Map Lab can drag their center dots and checks the nested `spawn` arguments.
+In an automated Mission 1 run, two events armed at tick 5231, both fired on
+that tick, and one created three ants with zero failures. A later scripted
+wait completed at tick 5351. The log is
+`out/native-bridge-run/binding-validation-20261227-102638-28c41d74/game.log`.
 On the scenario canvas, drag the center dot of a `waitnear` circle to move its
 X/Z coordinates. Map Lab updates that script line while keeping its radius and
 timeout. The script text field's undo restores a drag. **Snap 10** applies to
@@ -56,7 +64,7 @@ coordinates in the script; its height and yaw stay as written. Fixed-position
 `spawn` lines appear as orange triangles; drag one to change its X/Z while
 keeping count and height. The square and triangle handles are connected to
 their true positions by short lines so they remain separate from a trigger at
-the same point. The canvas can move standalone `waitnear`, `place`, and
+the same point. The canvas can move standalone `waitnear`, `whennear`, `place`, and
 fixed-position `spawn` lines. Edit combined command lines and other console
 commands directly in the script field.
 The location trigger reached its "player entered area" branch in a rebuilt

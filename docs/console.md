@@ -80,6 +80,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `mission` | show the last loaded retail mission folder id, such as `M202` |
 | `requiremission M###` | stop the rest of this script if another mission is loaded |
 | `waitnear <x> <z> <radius> [timeout]` | pause a script until player 1 enters an X/Z area; timeout 0 waits indefinitely |
+| `whennear <x> <z> <radius> <command...>` | arm one command for player 1 entering an X/Z area without pausing later script lines; one shot, up to 128 pending events |
 | `waitclear [max_remaining] [timeout]` | pause until the live invader count is at or below a threshold (default 0); timeout 0 waits indefinitely |
 | `at <time> <command...>` | run a command at a time on the scripted-pad game clock |
 | `alias [name] [line...]` | list aliases, show one, or define one |
@@ -183,6 +184,13 @@ A script is a text file of commands, one line each (a line may hold several, spl
 `;`). Scripts run on the engine thread, in order; `wait` pauses one for a number of
 ticks without holding anything else up. Several scripts can run at once, each at its
 own pace.
+
+Use `whennear` after `waitmission` for independent area events. For example,
+`whennear 340 -150 30 spawn ant 6 340 0 -150` arms one wave while following
+script lines continue. The command fires once when player 1 is inside the
+circle, including if already inside when it is armed. Pending events are
+discarded when the mission ends or changes. The nested command must run
+immediately, such as `spawn`, `place`, or `mark`; a nested `wait` is rejected.
 
 ```
 // stress-ants.cfg
