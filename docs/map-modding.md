@@ -10,6 +10,10 @@ edits; the script text field has its own text undo. The script panel accepts
 extra EDF2027 console commands. The editor uses only Python's standard library.
 Use **Preview** above the script field to inspect the compiled commands before
 exporting them.
+Use **Check** to find malformed `spawn`, `place`, `waitnear`, and `wait` commands
+in the extra script. Double-click an issue to jump to its source line. The check
+reports these map commands; other console commands are validated by the game
+when they run.
 For location-triggered events, enter X and Z in the inspector and choose
 **Insert zone**. It adds `waitnear X Z radius` at the script cursor; put a
 `spawn` or other console command on the following line. The canvas previews

@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
+from map_script_check import check_script
 from map_history import LayoutHistory
 from game_catalog import mission_map
 from map_selection import (ScriptMarker, move_script_marker, move_transforms, rotate_transforms,
@@ -215,6 +216,7 @@ class MapEditor(tk.Tk):
         script_header.pack(fill="x", pady=(18, 5))
         ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
         ttk.Button(script_header, text="Preview", command=self.preview_script).pack(side="right")
+        ttk.Button(script_header, text="Check", command=self.check_script).pack(side="right", padx=(0, 6))
         self.script_text = tk.Text(side, width=36, height=8, bg="#172632", fg="#e4f1f2",
                                    insertbackground="#e4f1f2", wrap="none", undo=True)
         self.script_text.pack(fill="both", expand=True)
@@ -874,6 +876,37 @@ class MapEditor(tk.Tk):
         preview.pack(fill="both", expand=True, padx=8, pady=8)
         preview.insert("1.0", script)
         preview.configure(state="disabled")
+
+    def check_script(self) -> None:
+        issues = check_script(self.script_text.get("1.0", "end-1c"))
+        if not issues:
+            messagebox.showinfo("Script check", "No issues found in spawn, place, waitnear, or wait commands.\n"
+                                "Other console commands run through the game's validator.", parent=self)
+            return
+        window = tk.Toplevel(self)
+        window.title(f"Script check: {len(issues)} issue(s)")
+        window.geometry("700x300")
+        listing = ttk.Treeview(window, columns=("line", "issue"), show="headings")
+        listing.heading("line", text="Line")
+        listing.heading("issue", text="Issue")
+        listing.column("line", width=70, stretch=False)
+        listing.column("issue", width=600)
+        listing.pack(fill="both", expand=True, padx=10, pady=10)
+        for issue in issues:
+            listing.insert("", "end", values=(issue.line, issue.message))
+
+        def go_to_line(_: tk.Event | None = None) -> None:
+            selected = listing.selection()
+            if not selected:
+                return
+            line = int(listing.item(selected[0], "values")[0])
+            self.script_text.mark_set("insert", f"{line}.0")
+            self.script_text.see(f"{line}.0")
+            self.script_text.focus_set()
+            window.destroy()
+
+        listing.bind("<Double-1>", go_to_line)
+        ttk.Button(window, text="Go to selected line", command=go_to_line).pack(pady=(0, 10))
 
     def scan_game(self) -> None:
         chosen = filedialog.askdirectory(title="Choose extracted EDF 2017 folder (contains default.xex)")
