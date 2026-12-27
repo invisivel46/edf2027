@@ -42,6 +42,16 @@ def test_route_labels_decode_without_changing_points_or_links():
     assert [(link.source, link.target) for link in links(data)] == [(0, 1)]
 
 
+def test_route_links_ignore_text_region_that_looks_like_a_point_pointer():
+    data = bytearray(labeled_sample_xpath())
+    first_label = 20 + struct.unpack_from("<i", data, 20)[0]
+    struct.pack_into("<I", data, 52, (first_label - 84) // 4 + 1)
+    text_region = len(data)
+    data.extend(struct.pack("<i", 36 - (text_region + 4)))
+    struct.pack_into("<II", data, 72, text_region - 72, 1)
+    assert [(link.source, link.target) for link in links(data)] == [(0, 1)]
+
+
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_move_points_preserves_every_noncoordinate_byte(tmp_path, wrapped):
     original = sample_xpath()

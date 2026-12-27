@@ -300,7 +300,8 @@ point names from the game's XPTH file. Records without a direct text label
 remain numbered. Selecting a point highlights its incoming and outgoing links. Choose an
 **Outgoing links** row, select a target point, and choose **Retarget link** to
 redirect that existing slot. **Revert link** restores its original target.
-Other link records are not drawn or changed. **Undo**, **Redo**, and **Revert point** work inside the
+The reader ignores slot-like bytes in the name text area, and other link
+records are not drawn or changed. **Undo**, **Redo**, and **Revert point** work inside the
 route editor; **Use in Map Lab mod** adds its moves to project Undo/Redo.
 **Build mod** packages the patched file at
 `assets/Mission/M###/Mission.xPath`. **Export .xPath** writes a standalone copy.

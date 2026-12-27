@@ -95,14 +95,27 @@ def links(data: bytes) -> tuple[PathLink, ...]:
     entries = points(data)
     addresses = {point.offset: point.index for point in entries}
     end = entries[-1].offset + 24 if entries else 0
+    groups, table = struct.unpack_from("<II", data, 4)
+    names = []
+    for group in range(groups):
+        site = table + group * 12
+        if _label(data, site, end):
+            names.append(site + struct.unpack_from("<i", data, site)[0])
+    for point in entries:
+        if point.label:
+            site = point.offset + 20
+            names.append(site + struct.unpack_from("<i", data, site)[0])
+    first_name = min(names) if names else len(data)
     result = []
     for point in entries:
         relative, count = struct.unpack_from("<II", data, point.offset + 12)
         start = point.offset + 12 + relative
-        if count > 100 or start < end or start + count * 4 > len(data):
+        if count > 100 or start < end or start >= first_name or start + count * 4 > len(data):
             continue
         for slot_index in range(count):
             offset = start + slot_index * 4
+            if offset + 4 > first_name:
+                break
             delta = struct.unpack_from("<i", data, offset)[0]
             target = addresses.get(offset + 4 + delta)
             if target is not None:
