@@ -10,6 +10,11 @@ edits; the script text field has its own text undo. The script panel accepts
 extra EDF2027 console commands. The editor uses only Python's standard library.
 Use **Preview** above the script field to inspect the compiled commands before
 exporting them.
+Use **Commands** to search the game's mission, timing, wave, player, and debug
+commands and insert an editable example at the script cursor. Position and wave
+examples use the inspector's X/Y/Z, type, and count fields. The palette shows
+each command's syntax and purpose; the full command reference is in
+[console.md](console.md).
 Use **Check** to find malformed `spawn`, `place`, `waitnear`, and `wait` commands
 in the extra script. Double-click an issue to jump to its source line. The check
 reports these map commands; other console commands are validated by the game

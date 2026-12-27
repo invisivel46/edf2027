@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import os
 import queue
 import re
@@ -17,6 +18,7 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_script_check import check_script
+from script_command_palette import ScriptCommandPalette, command_catalog
 from wave_timeline import WaveTimeline
 from map_history import LayoutHistory
 from map_iso import box_faces, camera_axes, iso_point
@@ -226,6 +228,7 @@ class MapEditor(tk.Tk):
         ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
         ttk.Button(script_header, text="Preview", command=self.preview_script).pack(side="right")
         ttk.Button(script_header, text="Check", command=self.check_script).pack(side="right", padx=(0, 6))
+        ttk.Button(script_header, text="Commands", command=self.open_script_commands).pack(side="right", padx=(0, 6))
         self.script_text = tk.Text(side, width=36, height=8, bg="#172632", fg="#e4f1f2",
                                    insertbackground="#e4f1f2", wrap="none", undo=True)
         self.script_text.pack(fill="both", expand=True)
@@ -645,6 +648,35 @@ class MapEditor(tk.Tk):
         self.refresh_tree()
         self.select(len(self.project["spawns"])-1)
         self.status_var.set("Added spawn. Save the project to keep your edits.")
+
+    def open_script_commands(self) -> ScriptCommandPalette:
+        def number(variable: tk.StringVar) -> float:
+            try:
+                value = float(variable.get())
+                return value if math.isfinite(value) and -100000 <= value <= 100000 else 0.0
+            except ValueError:
+                return 0.0
+
+        try:
+            count = max(1, min(2000, int(self.count_var.get())))
+        except ValueError:
+            count = 1
+        commands = command_catalog(number(self.x_var), number(self.y_var), number(self.z_var),
+                                   self.type_var.get() if self.type_var.get() in SPAWN_TYPES else "ant",
+                                   count, self.mission_var.get() if re.fullmatch(r"M\d{3}", self.mission_var.get())
+                                   else "M202")
+        return ScriptCommandPalette(self, commands, self.insert_script_command)
+
+    def insert_script_command(self, command: str) -> None:
+        cursor = self.script_text.index("insert")
+        before = self.script_text.get(f"{cursor} linestart", cursor)
+        prefix = "\n" if before.strip() else ""
+        self.script_text.edit_separator()
+        self.script_text.insert(cursor, f"{prefix}{command}\n")
+        self.script_text.edit_separator()
+        self.script_text.focus_set()
+        self.status_var.set(f"Inserted {command.split()[0]} command into the scenario script.")
+        self.draw()
 
     def insert_zone(self) -> None:
         if self.mode_var.get() != "Scenario":
