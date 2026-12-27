@@ -313,11 +313,14 @@ file. It cannot yet add or remove points or create link slots. The parser read a
 local retail `.xPath` files, totaling 2,092 points and 1,594 resolved links.
 It reads all 278 group labels and 2,007 direct point labels; the remaining
 85 point records use backward references that the editor leaves unnamed.
-A Map Lab mod build moved
-M202 point #1 five units on X; only that point's X/Y/Z field bytes changed in
-the decoded 72-point file. Link retargeting also changes only its existing
-four-byte relative pointer. The route override still needs an in-game behavior
-check before relying on it for enemy or vehicle paths.
+A Map Lab mod build moved M202 point #1 five units on X, from 127.6566 to
+132.6566. Only decoded offsets 180–183 (that point's X float) changed in the
+72-point file, and all 70 resolved M202 links stayed the same. A route-only
+pack staged this file over the local extraction; the rebuilt game reached a
+live M202 player at tick 6016 and completed a ten-second mission script at
+tick 6736 before a controlled quit. This confirms the edited route file loads.
+Link retargeting also changes only its existing four-byte relative pointer.
+Enemy or vehicle path behavior still needs an in-game check.
 
 ### Edit retail mission strings and bytecode
 
