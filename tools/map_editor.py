@@ -13,7 +13,8 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_history import LayoutHistory
-from map_selection import move_transforms, rotate_transforms, script_objects, script_zones, select_rectangle
+from map_selection import (ScriptMarker, move_script_marker, move_transforms, rotate_transforms,
+                           script_markers, select_rectangle)
 from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
                  point_in_profile, profile_footprint)
 from dds_preview import preview_ppm
@@ -51,6 +52,9 @@ class MapEditor(tk.Tk):
         self.box_end: tuple[int, int] | None = None
         self.map_drag_start: tuple[float, float] | None = None
         self.map_drag_originals: dict[int, tuple[float, float, float, float, float, float]] = {}
+        self.script_drag_marker: ScriptMarker | None = None
+        self.script_drag_start: tuple[float, float] | None = None
+        self.script_drag_delta = (0.0, 0.0)
         self.selected: int | None = None
         self.dragging = False
         self.pan_last: tuple[int, int] | None = None
@@ -211,6 +215,7 @@ class MapEditor(tk.Tk):
                                    insertbackground="#e4f1f2", wrap="none", undo=True)
         self.script_text.pack(fill="both", expand=True)
         self.script_text.bind("<FocusOut>", lambda _: self.draw())
+        self.script_text.bind("<KeyRelease>", lambda _: self.draw())
         ttk.Label(side, text="Runs after timed placements. Use wait, spawn, god, etc.").pack(anchor="w", pady=5)
         ttk.Label(self, textvariable=self.status_var).pack(anchor="w", padx=12, pady=8)
         self.bind("<Control-s>", lambda _: self.save())
@@ -322,15 +327,20 @@ class MapEditor(tk.Tk):
                 x2, y2 = self.box_end
                 c.create_rectangle(x1, y1, x2, y2, outline="#6ee9a1", dash=(5, 3))
         if self.mode_var.get() == "Scenario":
-            for x, z, radius in script_zones(self.script_text.get("1.0", "end-1c")):
-                px, py = self._point(x, z)
-                r = radius * self.scale
-                c.create_oval(px-r, py-r, px+r, py+r, outline="#6ee9a1", width=2, dash=(5, 3))
-                c.create_text(px+r+6, py, anchor="w", text=f"zone r{radius:g}", fill="#6ee9a1")
-            for asset, x, z in script_objects(self.script_text.get("1.0", "end-1c")):
-                px, py = self._point(x, z)
-                c.create_rectangle(px-6, py-6, px+6, py+6, outline="#a9bcff", width=2)
-                c.create_text(px+10, py-10, anchor="w", text=asset, fill="#a9bcff")
+            for marker in script_markers(self.script_text.get("1.0", "end-1c")):
+                dx, dz = self.script_drag_delta if marker == self.script_drag_marker else (0, 0)
+                x, z = marker.x + dx, marker.z + dz
+                if marker.kind == "waitnear":
+                    radius = marker.radius
+                    px, py = self._point(x, z)
+                    r = radius * self.scale
+                    c.create_oval(px-r, py-r, px+r, py+r, outline="#6ee9a1", width=2, dash=(5, 3))
+                    c.create_oval(px-5, py-5, px+5, py+5, fill="#6ee9a1", outline="#101d29")
+                    c.create_text(px+r+6, py, anchor="w", text=f"zone r{radius:g} · line {marker.line}", fill="#6ee9a1")
+                else:
+                    px, py = self._point(x, z)
+                    c.create_rectangle(px-6, py-6, px+6, py+6, outline="#a9bcff", width=2)
+                    c.create_text(px+10, py-10, anchor="w", text=f"{marker.label} · line {marker.line}", fill="#a9bcff")
         palette = {"ant": "#fca43a", "spider": "#db6ac5", "ufo": "#58d6ec",
                    "hector": "#e96b6b", "civilian": "#a6d96a"}
         for i, spawn in enumerate(self.project["spawns"]):
@@ -394,6 +404,15 @@ class MapEditor(tk.Tk):
                 self.map_drag_originals = {index: self._map_transform(index)
                                            for index in self.map_selection}
             return
+        marker = self._hit_script_marker(event.x, event.y)
+        if marker is not None:
+            self.script_drag_marker = marker
+            self.script_drag_start = self._world_raw(event.x, event.y)
+            self.script_drag_delta = (0.0, 0.0)
+            self.script_text.mark_set("insert", f"{marker.line}.0")
+            self.script_text.see(f"{marker.line}.0")
+            self.status_var.set(f"Dragging {marker.kind} on script line {marker.line}.")
+            return
         hit = self._hit(event.x, event.y)
         if hit is None:
             self.x_var.set(str(self._world(event.x, event.y)[0]))
@@ -422,6 +441,14 @@ class MapEditor(tk.Tk):
                     self.z_var.set(str(changed[self.map_selected][2]))
                 self.draw()
             return
+        if self.script_drag_marker is not None and self.script_drag_start is not None:
+            x, z = self._world_raw(event.x, event.y)
+            dx, dz = x - self.script_drag_start[0], z - self.script_drag_start[1]
+            if self.snap_var.get():
+                dx, dz = round(dx / 10) * 10, round(dz / 10) * 10
+            self.script_drag_delta = (dx, dz)
+            self.draw()
+            return
         if self.dragging and self.selected is not None:
             x, z = self._world(event.x, event.y)
             self.project["spawns"][self.selected].update(x=x, z=z)
@@ -430,12 +457,47 @@ class MapEditor(tk.Tk):
             self.draw()
 
     def mouse_up(self, _: tk.Event) -> None:
+        if self.script_drag_marker is not None:
+            marker = self.script_drag_marker
+            dx, dz = self.script_drag_delta
+            if dx or dz:
+                start, end = f"{marker.line}.0", f"{marker.line}.end"
+                old_line = self.script_text.get(start, end)
+                try:
+                    new_line = move_script_marker(old_line, marker, marker.x + dx, marker.z + dz)
+                    old_auto = self.script_text.cget("autoseparators")
+                    self.script_text.configure(autoseparators=False)
+                    self.script_text.edit_separator()
+                    self.script_text.delete(start, end)
+                    self.script_text.insert(start, new_line)
+                    self.script_text.edit_separator()
+                    self.script_text.configure(autoseparators=old_auto)
+                    self.status_var.set(f"Moved script line {marker.line} to X={marker.x + dx:g}, Z={marker.z + dz:g}.")
+                except ValueError as error:
+                    self.status_var.set(str(error))
+            self.script_drag_marker = None
+            self.script_drag_start = None
+            self.script_drag_delta = (0.0, 0.0)
+            self.draw()
+            return
         if self.drag_before is not None:
             self._record_layout(self.drag_before)
         self.drag_before = None
         self.dragging = False
         self.map_drag_start = None
         self.map_drag_originals = {}
+
+    def _hit_script_marker(self, x: float, y: float) -> ScriptMarker | None:
+        if self.mode_var.get() != "Scenario":
+            return None
+        closest = None
+        distance = 14 ** 2
+        for marker in script_markers(self.script_text.get("1.0", "end-1c")):
+            px, py = self._point(marker.x, marker.z)
+            current = (px - x) ** 2 + (py - y) ** 2
+            if current < distance:
+                closest, distance = marker, current
+        return closest
 
     def box_select_start(self, event: tk.Event) -> None:
         if self.mode_var.get() == "Map objects" and self.map_instances:

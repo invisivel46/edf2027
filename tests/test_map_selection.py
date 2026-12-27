@@ -3,7 +3,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from map_selection import move_transforms, rotate_transforms, script_objects, script_zones, select_rectangle
+from map_selection import (move_script_marker, move_transforms, rotate_transforms,
+                           script_markers, script_objects, script_zones, select_rectangle)
 
 
 def test_rectangle_selects_the_same_objects_in_either_drag_direction():
@@ -44,3 +45,14 @@ def test_place_objects_preview_only_finite_commands():
                           "place rock nan 0 5\nplace soldier 4 2 8\n") == [
         ("tank", 10, -20), ("soldier", 4, 8)
     ]
+
+
+def test_script_markers_move_only_position_words():
+    markers = script_markers("// comment\n  waitnear 10 -20 30 5s\nplace tank 1 2 3 45\n")
+    assert [(marker.line, marker.kind, marker.x, marker.z) for marker in markers] == [
+        (2, "waitnear", 10, -20), (3, "place", 1, 3),
+    ]
+    assert move_script_marker("  waitnear 10   -20  30 5s", markers[0], 40, 50) == \
+        "  waitnear 40   50  30 5s"
+    assert move_script_marker("place tank 1 2 3 45", markers[1], -8, 7) == \
+        "place tank -8 2 7 45"

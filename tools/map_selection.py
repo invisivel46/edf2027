@@ -3,39 +3,70 @@
 from __future__ import annotations
 
 import math
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ScriptMarker:
+    line: int
+    kind: str
+    label: str
+    x: float
+    z: float
+    radius: float = 0.0
+
+
+def script_markers(script: str) -> list[ScriptMarker]:
+    """Find standalone script commands that can be placed on the map canvas."""
+    markers = []
+    for number, line in enumerate(script.splitlines(), 1):
+        words = line.split()
+        if not words:
+            continue
+        kind = words[0].casefold()
+        if kind == "waitnear" and len(words) in (4, 5):
+            try:
+                x, z, radius = map(float, words[1:4])
+            except ValueError:
+                continue
+            if all(math.isfinite(value) for value in (x, z, radius)) and radius > 0:
+                markers.append(ScriptMarker(number, kind, "zone", x, z, radius))
+        elif kind == "place" and len(words) in (5, 6):
+            try:
+                x, y, z = map(float, words[2:5])
+                yaw = float(words[5]) if len(words) == 6 else 0.0
+            except ValueError:
+                continue
+            if all(math.isfinite(value) for value in (x, y, z, yaw)):
+                markers.append(ScriptMarker(number, kind, words[1], x, z))
+    return markers
+
+
+def move_script_marker(line: str, marker: ScriptMarker, x: float, z: float) -> str:
+    """Replace only the X/Z words; retain indentation, spacing and other values."""
+    if not all(math.isfinite(value) and abs(value) <= 100000 for value in (x, z)):
+        raise ValueError("script position must be finite and within +/-100000")
+    words = list(re.finditer(r"\S+", line))
+    x_index, z_index = (1, 2) if marker.kind == "waitnear" else (2, 4)
+    if len(words) <= z_index or words[0].group().casefold() != marker.kind:
+        raise ValueError("script command changed while dragging")
+    for index, value in sorted(((x_index, x), (z_index, z)), reverse=True):
+        word = words[index]
+        line = line[:word.start()] + f"{value:g}" + line[word.end():]
+    return line
 
 
 def script_zones(script: str) -> list[tuple[float, float, float]]:
     """Find simple waitnear commands for the editor's map preview."""
-    zones = []
-    for line in script.splitlines():
-        words = line.strip().split()
-        if len(words) < 4 or words[0].casefold() != "waitnear":
-            continue
-        try:
-            x, z, radius = map(float, words[1:4])
-        except ValueError:
-            continue
-        if all(math.isfinite(value) for value in (x, z, radius)) and radius > 0:
-            zones.append((x, z, radius))
-    return zones
+    return [(marker.x, marker.z, marker.radius) for marker in script_markers(script)
+            if marker.kind == "waitnear"]
 
 
 def script_objects(script: str) -> list[tuple[str, float, float]]:
     """Find fixed object placements for the editor's map preview."""
-    objects = []
-    for line in script.splitlines():
-        words = line.strip().split()
-        if len(words) not in (5, 6) or words[0].casefold() != "place":
-            continue
-        try:
-            x, y, z = map(float, words[2:5])
-            yaw = float(words[5]) if len(words) == 6 else 0.0
-        except ValueError:
-            continue
-        if all(math.isfinite(value) for value in (x, y, z, yaw)):
-            objects.append((words[1], x, z))
-    return objects
+    return [(marker.label, marker.x, marker.z) for marker in script_markers(script)
+            if marker.kind == "place"]
 
 
 def select_rectangle(
