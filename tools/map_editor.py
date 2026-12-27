@@ -17,6 +17,7 @@ from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_script_check import check_script
+from wave_timeline import WaveTimeline
 from map_history import LayoutHistory
 from map_iso import box_faces, camera_axes, iso_point
 from game_catalog import mission_map
@@ -219,6 +220,7 @@ class MapEditor(tk.Tk):
         ttk.Button(script_actions, text="Insert zone", command=self.insert_zone).pack(side="left")
         ttk.Button(script_actions, text="Area wave", command=self.insert_area_wave).pack(side="left", padx=(5, 0))
         ttk.Button(script_actions, text="Place object", command=self.insert_object).pack(side="left", padx=(5, 0))
+        ttk.Button(script_actions, text="Wave timeline", command=self.open_wave_timeline).pack(side="left", padx=(5, 0))
         script_header = ttk.Frame(side)
         script_header.pack(fill="x", pady=(18, 5))
         ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -883,6 +885,19 @@ class MapEditor(tk.Tk):
         preview.pack(fill="both", expand=True, padx=8, pady=8)
         preview.insert("1.0", script)
         preview.configure(state="disabled")
+
+    def open_wave_timeline(self) -> WaveTimeline:
+        return WaveTimeline(self, lambda: self.project["spawns"], self.select, self.retime_wave)
+
+    def retime_wave(self, index: int, delay: float) -> None:
+        if not 0 <= index < len(self.project["spawns"]) or not 0 <= delay <= 3600:
+            raise ValueError("Invalid wave or delay")
+        before = self._layout_snapshot()
+        self.project["spawns"][index]["delay"] = delay
+        self._record_layout(before)
+        self.refresh_tree()
+        self.select(index)
+        self.status_var.set(f"Wave #{index + 1} moved to {delay:g} s.")
 
     def check_script(self) -> None:
         issues = check_script(self.script_text.get("1.0", "end-1c"))

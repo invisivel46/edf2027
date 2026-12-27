@@ -14,6 +14,11 @@ Use **Check** to find malformed `spawn`, `place`, `waitnear`, and `wait` command
 in the extra script. Double-click an issue to jump to its source line. The check
 reports these map commands; other console commands are validated by the game
 when they run.
+**Wave timeline** shows the scenario placement list by time. Drag a wave marker
+to retime it, choose a 60- to 3600-second range, and change the time zoom or
+one-second snap. The compiler reorders timed waves by their new delays; Map Lab
+Undo and Redo restore timing changes. Use **Refresh** after editing the same
+wave in the main inspector. Freeform script commands stay in the text field.
 For location-triggered events, enter X and Z in the inspector and choose
 **Insert zone**. It adds `waitnear X Z radius` at the script cursor; put a
 `spawn` or other console command on the following line. The canvas previews
