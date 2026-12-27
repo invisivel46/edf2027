@@ -124,6 +124,13 @@ unverified, so cloning and removal remain guarded for those records. The
 selected object's status line also shows its `SSC` counts. The reader was
 checked against the seven local retail `.xMap` files; missing payloads appear
 as `—` in the browser.
+With **Show selected SSC bounds** enabled, selecting a map object outlines the root bounds
+of its collision tree entries in the top-down view. The first `SSC` payload is
+cyan; further payloads are dashed purple. The bounds follow the object's
+position and yaw, including edits and clones. They are broad collision
+envelopes rather than triangle outlines; being inside one does not prove a
+collision hit. The root layout was checked across 1,253 entries in seven local
+retail maps, with no header-count mismatches.
 Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
 press **Apply**. Enter an index in **Map object #** and choose **Go to** to
 center a specific instance. Right-drag a rectangle to select several objects,

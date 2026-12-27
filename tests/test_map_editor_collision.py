@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from map_editor import MapEditor
+from xmap_collision import CollisionBounds
 
 
 def test_collision_counts_appear_for_selected_and_browsed_models(tmp_path):
@@ -21,16 +22,23 @@ def test_collision_counts_appear_for_selected_and_browsed_models(tmp_path):
         editor.map_instances = [SimpleNamespace(index=0, x=10, y=0, z=20,
                                                 rx=0, ry=0, rz=0, extra=0xFFFFFFFF)]
         editor.map_models = ["building.Dxm"]
-        editor.map_collision_groups = {"building.dxm": (1, 26)}
+        editor.map_collision_groups = {"building.dxm": (1, 1)}
+        editor.map_collision_bounds = {"building.dxm": (
+            (CollisionBounds((0, 5, 0), (4, 5, 6)),),
+            (CollisionBounds((0, 3, 0), (3, 3, 4)),))}
         editor.mode_var.set("Map objects")
         editor._select_map(0)
-        assert "SSC entries: 1 + 26" in editor.status_var.get()
+        assert "SSC entries: 1 + 1" in editor.status_var.get()
+        editor._draw_selected_collision_bounds()
+        outlines = [editor.canvas.itemcget(item, "outline") for item in editor.canvas.find_all()
+                    if editor.canvas.type(item) == "polygon"]
+        assert "#3de0cd" in outlines and "#bd91ff" in outlines
         browser = editor.open_object_browser()
         assert browser is not None
         listing = next(child for child in browser.winfo_children()[1].winfo_children()
                        if isinstance(child, ttk.Treeview))
         assert listing.heading("collision")["text"] == "SSC entries"
-        assert listing.item("0", "values")[2] == "1 + 26"
+        assert listing.item("0", "values")[2] == "1 + 1"
     finally:
         editor.destroy()
 

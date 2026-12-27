@@ -33,7 +33,8 @@ from dds_paint import BrushStroke, paint_dds
 from sgsl import decode
 from xres import extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
-from xmap_collision import map_collision_groups
+from xmap_collision import (CollisionBounds, collision_footprint,
+                            map_collision_bounds, map_collision_groups)
 from collision_scan import CollisionScan, latest_collision_scan
 
 
@@ -54,6 +55,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models: list[str] = []
         self.map_collision_groups: dict[str, tuple[int, ...]] = {}
+        self.map_collision_bounds: dict[str, tuple[tuple[CollisionBounds, ...], ...]] = {}
         self.collision_scan: CollisionScan | None = None
         self.safe_templates: dict[str, int] = {}
         self.map_profiles: dict[str, ModelProfile] = {}
@@ -105,6 +107,7 @@ class MapEditor(tk.Tk):
         self.mode_var = tk.StringVar(value="Scenario")
         self.snap_var = tk.BooleanVar(value=False)
         self.footprints_var = tk.BooleanVar(value=True)
+        self.collision_bounds_var = tk.BooleanVar(value=True)
         self.stamp_var = tk.BooleanVar(value=False)
         self.brush_var = tk.BooleanVar(value=False)
         self.brush_spacing_var = tk.StringVar(value="35")
@@ -231,6 +234,8 @@ class MapEditor(tk.Tk):
                    command=self.add_collision_scan).pack(side="left", padx=(5, 0))
         ttk.Button(collision_actions, text="Import scan log…",
                    command=self.import_collision_scan).pack(side="left", padx=(5, 0))
+        ttk.Checkbutton(side, text="Show selected SSC bounds", variable=self.collision_bounds_var,
+                        command=self.draw).pack(anchor="w", pady=(3, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -352,6 +357,8 @@ class MapEditor(tk.Tk):
                 self._draw_footprints(width, height)
             if self.collision_scan is not None:
                 self._draw_collision_scan()
+            if self.collision_bounds_var.get():
+                self._draw_selected_collision_bounds()
             changed = self.project.get("map_changes", {})
             removed = set(self.project.get("map_removed", []))
             highlighted_model = self.model_var.get()
@@ -441,6 +448,22 @@ class MapEditor(tk.Tk):
                 color = "#813a45"
             self.canvas.create_rectangle(px-half_cell, py-half_cell, px+half_cell, py+half_cell,
                                          fill=color, outline="#14242b")
+
+    def _draw_selected_collision_bounds(self) -> None:
+        index = self.map_selected
+        if index is None or index in self.project.get("map_removed", []):
+            return
+        source = (index if index < len(self.map_instances) else
+                  self.project["map_clones"][index - len(self.map_instances)]["source_index"])
+        groups = self.map_collision_bounds.get(self.map_models[source].casefold(), ())
+        transform = self._map_transform(index)
+        for group_index, group in enumerate(groups):
+            color = "#3de0cd" if group_index == 0 else "#bd91ff"
+            for bounds in group:
+                polygon = [coordinate for x, z in collision_footprint(bounds, transform)
+                           for coordinate in self._point(x, z)]
+                self.canvas.create_polygon(*polygon, fill="", outline=color, width=2,
+                                           dash=() if group_index == 0 else (4, 3))
 
     def _profile_for(self, index: int) -> ModelProfile | None:
         if index < len(self.map_instances):
@@ -956,6 +979,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models = []
         self.map_collision_groups = {}
+        self.map_collision_bounds = {}
         self.collision_scan = None
         self.safe_templates = {}
         self.map_profiles = {}
@@ -989,6 +1013,7 @@ class MapEditor(tk.Tk):
         self.map_instances = []
         self.map_models = []
         self.map_collision_groups = {}
+        self.map_collision_bounds = {}
         self.collision_scan = None
         self.safe_templates = {}
         self.map_profiles = {}
@@ -1570,6 +1595,7 @@ class MapEditor(tk.Tk):
         found = xmap_instances(data)
         models = instance_models(data)
         collisions = map_collision_groups(data)
+        collision_bounds = map_collision_bounds(data)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         expected = self.project.get("map_sha256")
         has_map_edits = any(self.project.get(name) for name in
@@ -1587,6 +1613,7 @@ class MapEditor(tk.Tk):
         self.map_source, self.map_data, self.map_instances = source, data, found
         self.map_models = models
         self.map_collision_groups = collisions
+        self.map_collision_bounds = collision_bounds
         self.collision_scan = None
         self.safe_templates = {}
         for index, instance in enumerate(found):
