@@ -125,7 +125,9 @@ of selected originals. The project's JSON stores moves, additions, removals,
 the SHA-256 of the source map, and its local path.
 **3D bounds** opens an isometric neighborhood around the selected object using
 each model's cached X/Z extent and height. Change the radius or view angle,
-click a bound to select its map object, and use **Raise 5**, **Lower 5**, or the
+right-drag or middle-drag to pan, and use the mouse wheel to zoom. The camera
+tracks the drag in all four view angles, so the object under the cursor follows
+the mouse. Click a bound to select its map object, and use **Raise 5**, **Lower 5**, or the
 rotation buttons to edit its transform. These edits use the same Undo history.
 Use **Refresh** after edits made in the main Map Lab window while this view is open.
 The view draws the nearest 260 bounds for responsiveness; it is a placement

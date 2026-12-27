@@ -26,6 +26,17 @@ def iso_point(x: float, y: float, z: float, camera: tuple[float, float, float],
             (y - camera[1]) * scale * .9)
 
 
+def pan_camera(camera: tuple[float, float, float], screen_dx: float, screen_dy: float,
+               scale: float, turn: int = 0) -> tuple[float, float, float]:
+    """Move the camera so a ground point follows a screen-space drag."""
+    if scale <= 0:
+        raise ValueError("isometric scale must be positive")
+    rotated_x = (screen_dx + 2 * screen_dy) / (math.sqrt(2) * scale)
+    rotated_z = (2 * screen_dy - screen_dx) / (math.sqrt(2) * scale)
+    world_x, world_z = camera_axes(rotated_x, rotated_z, -turn)
+    return camera[0] - world_x, camera[1], camera[2] - world_z
+
+
 def box_faces(profile: ModelProfile, transform: tuple[float, float, float, float, float, float],
               camera: tuple[float, float, float], origin: tuple[float, float],
               scale: float, turn: int = 0) -> tuple[list[tuple[float, tuple[float, ...]]], tuple[float, ...]]:

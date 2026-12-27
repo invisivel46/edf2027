@@ -40,6 +40,20 @@ def test_isometric_view_edits_selected_map_object_with_undo(tmp_path):
         editor.update()
         canvas = next(child for child in _widgets(window) if isinstance(child, tk.Canvas))
         assert canvas.find_withtag("mapobj_0")
+        before = canvas.bbox("mapobj_0")
+        canvas.event_generate("<ButtonPress-3>", x=300, y=300)
+        canvas.event_generate("<B3-Motion>", x=340, y=280)
+        canvas.event_generate("<ButtonRelease-3>", x=340, y=280)
+        editor.update()
+        panned = canvas.bbox("mapobj_0")
+        assert panned is not None and before is not None
+        assert abs((panned[0] - before[0]) - 40) <= 2
+        assert abs((panned[1] - before[1]) + 20) <= 2
+        canvas.event_generate("<MouseWheel>", delta=120)
+        editor.update()
+        zoomed = canvas.bbox("mapobj_0")
+        assert zoomed is not None
+        assert zoomed[2] - zoomed[0] > panned[2] - panned[0]
         buttons = {child.cget("text"): child for child in _widgets(window)
                    if isinstance(child, ttk.Button)}
         buttons["Raise 5"].invoke()

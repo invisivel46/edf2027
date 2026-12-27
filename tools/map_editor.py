@@ -22,7 +22,7 @@ from map_brush import stroke_samples
 from script_command_palette import ScriptCommandPalette, command_catalog
 from wave_timeline import WaveTimeline
 from map_history import LayoutHistory
-from map_iso import box_faces, camera_axes, iso_point
+from map_iso import box_faces, camera_axes, iso_point, pan_camera
 from game_catalog import mission_map
 from map_selection import (ScriptMarker, move_script_marker, move_transforms, rotate_transforms,
                            script_markers, select_rectangle)
@@ -1602,7 +1602,7 @@ class MapEditor(tk.Tk):
                                    ("Rotate -90°", 0, -90), ("Rotate +90°", 0, 90)):
             ttk.Button(edit_bar, text=label,
                        command=lambda h=height, y=yaw: edit_selected(h, y)).pack(side="left", padx=(0, 7))
-        ttk.Label(edit_bar, text="Click a model bound to select it. Undo works in Map Lab.").pack(side="left")
+        ttk.Label(edit_bar, text="Click to select; right or middle drag to pan; wheel to zoom. Undo works in Map Lab.").pack(side="left")
 
         def redraw() -> None:
             canvas.delete("all")
@@ -1669,7 +1669,37 @@ class MapEditor(tk.Tk):
                     redraw()
                     break
 
+        drag_at: list[tuple[int, int] | None] = [None]
+
+        def pan_start(event: tk.Event) -> None:
+            drag_at[0] = (event.x, event.y)
+
+        def pan_drag(event: tk.Event) -> None:
+            if drag_at[0] is None:
+                return
+            before_x, before_y = drag_at[0]
+            scale = min(canvas.winfo_width() / (max(80, radius_var.get()) * 3),
+                        canvas.winfo_height() / (max(80, radius_var.get()) * 2))
+            if scale <= 0:
+                return
+            turn = int(angle_var.get().rstrip("°")) // 90
+            camera[:] = pan_camera(tuple(camera), event.x - before_x, event.y - before_y,
+                                   scale, turn)
+            drag_at[0] = (event.x, event.y)
+            redraw()
+
+        def zoom_steps(direction: int) -> None:
+            radius_var.set(max(80, min(700, radius_var.get() * (0.8 if direction > 0 else 1.25))))
+            redraw()
+
         canvas.bind("<Button-1>", select_from_view)
+        for button in (2, 3):
+            canvas.bind(f"<ButtonPress-{button}>", pan_start)
+            canvas.bind(f"<B{button}-Motion>", pan_drag)
+            canvas.bind(f"<ButtonRelease-{button}>", lambda _: drag_at.__setitem__(0, None))
+        canvas.bind("<MouseWheel>", lambda event: zoom_steps(1 if event.delta > 0 else -1))
+        canvas.bind("<Button-4>", lambda _: zoom_steps(1))
+        canvas.bind("<Button-5>", lambda _: zoom_steps(-1))
         window.after(0, redraw)
         return window
 

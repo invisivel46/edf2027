@@ -3,7 +3,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from dxm import ModelProfile
-from map_iso import box_faces, camera_axes, iso_point
+from map_iso import box_faces, camera_axes, iso_point, pan_camera
 
 
 def test_isometric_projection_keeps_height_and_quarter_turns():
@@ -26,3 +26,15 @@ def test_isometric_box_uses_yaw_and_model_height():
     assert len(top) == 8
     assert [depth for depth, _ in sides] == sorted(depth for depth, _ in sides)
     assert top != rotated[1]
+
+
+def test_drag_pan_keeps_ground_point_under_cursor_at_every_view_angle():
+    point = (120, 0, -75)
+    camera = (20, 0, 30)
+    origin = (400, 280)
+    for turn in range(4):
+        before = iso_point(*point, camera, origin, 1.8, turn)
+        moved = pan_camera(camera, 45, -30, 1.8, turn)
+        after = iso_point(*point, moved, origin, 1.8, turn)
+        assert abs(after[0] - before[0] - 45) < 1e-9
+        assert abs(after[1] - before[1] + 30) < 1e-9
