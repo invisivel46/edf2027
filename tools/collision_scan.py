@@ -24,6 +24,36 @@ class CollisionScan:
     samples: tuple[CollisionSample, ...]
 
 
+@dataclass(frozen=True)
+class CollisionChange:
+    x: float
+    z: float
+    kind: str
+    delta_y: float | None
+
+
+def compare_collision_scans(baseline: CollisionScan, edited: CollisionScan,
+                            tolerance: float = 0.05) -> tuple[CollisionChange, ...]:
+    """Compare two scans made with the same grid and sweep origin."""
+    if (len(baseline.samples) != 49 or len(edited.samples) != 49 or
+            any(abs(a - b) > 0.01 for a, b in zip(
+                (baseline.x, baseline.z, baseline.radius, baseline.base_y),
+                (edited.x, edited.z, edited.radius, edited.base_y))) or
+            not math.isfinite(tolerance) or tolerance < 0):
+        raise ValueError("collision scans need the same 7×7 center, radius, and base Y")
+    result = []
+    for before, after in zip(baseline.samples, edited.samples):
+        if abs(before.x - after.x) > 0.03 or abs(before.z - after.z) > 0.03:
+            raise ValueError("collision scans have different sample positions")
+        delta = after.y - before.y if before.hit and after.hit else None
+        kind = ("added" if after.hit else "same") if not before.hit else (
+            "removed" if not after.hit else
+            "raised" if delta > tolerance else
+            "lowered" if delta < -tolerance else "same")
+        result.append(CollisionChange(after.x, after.z, kind, delta))
+    return tuple(result)
+
+
 _NUMBER = r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))"
 _BEGIN = re.compile(r"groundscan: begin x=" + _NUMBER + r" z=" + _NUMBER +
                     r" radius=" + _NUMBER + r" base_y=" + _NUMBER + r" n=7\b")

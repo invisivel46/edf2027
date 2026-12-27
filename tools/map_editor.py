@@ -35,7 +35,7 @@ from xres import export_resource_overrides, extract_texture, texture_member
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 from xmap_collision import (CollisionBounds, collision_footprint,
                             map_collision_bounds, map_collision_groups, model_collision_mesh)
-from collision_scan import CollisionScan, latest_collision_scan
+from collision_scan import CollisionScan, compare_collision_scans, latest_collision_scan
 from collision_mesh_view import CollisionMeshView
 
 
@@ -59,6 +59,7 @@ class MapEditor(tk.Tk):
         self.map_collision_groups: dict[str, tuple[int, ...]] = {}
         self.map_collision_bounds: dict[str, tuple[tuple[CollisionBounds, ...], ...]] = {}
         self.collision_scan: CollisionScan | None = None
+        self.collision_baseline: CollisionScan | None = None
         self.safe_templates: dict[str, int] = {}
         self.map_profiles: dict[str, ModelProfile] = {}
         self.map_textures: dict[str, TextureInfo] = {}
@@ -239,6 +240,10 @@ class MapEditor(tk.Tk):
                    command=self.add_collision_scan).pack(side="left", padx=(5, 0))
         ttk.Button(collision_actions, text="Import scan log…",
                    command=self.import_collision_scan).pack(side="left", padx=(5, 0))
+        collision_compare = ttk.Frame(side)
+        collision_compare.pack(fill="x", pady=(3, 0))
+        ttk.Button(collision_compare, text="Compare baseline…",
+                   command=self.import_collision_baseline).pack(side="left")
         collision_preview = ttk.Frame(side)
         collision_preview.pack(fill="x", pady=(3, 0))
         ttk.Checkbutton(collision_preview, text="Show selected SSC bounds", variable=self.collision_bounds_var,
@@ -479,12 +484,17 @@ class MapEditor(tk.Tk):
         scan = self.collision_scan
         if scan is None:
             return
+        changes = (compare_collision_scans(self.collision_baseline, scan)
+                   if self.collision_baseline is not None else None)
         hits = [sample.y for sample in scan.samples if sample.hit]
         low, high = (min(hits), max(hits)) if hits else (0.0, 0.0)
         half_cell = scan.radius * self.scale / 6
-        for sample in scan.samples:
+        for index, sample in enumerate(scan.samples):
             px, py = self._point(sample.x, sample.z)
-            if sample.hit:
+            if changes is not None:
+                color = {"raised": "#ea7d3b", "lowered": "#317bd0", "added": "#55d09c",
+                         "removed": "#d35c80", "same": "#42515b"}[changes[index].kind]
+            elif sample.hit:
                 fraction = (sample.y - low) / (high - low) if high > low else 0.5
                 color = f"#{int(38 + 174 * fraction):02x}{int(130 - 52 * fraction):02x}{int(196 - 127 * fraction):02x}"
             else:
@@ -1102,9 +1112,35 @@ class MapEditor(tk.Tk):
             messagebox.showerror("Collision scan", "No complete groundscan block found in this log.", parent=self)
             return
         self.collision_scan = scan
+        self.collision_baseline = None
         self.mode_var.set("Map objects")
         self.status_var.set(f"Loaded 7×7 collision scan: {sum(sample.hit for sample in scan.samples)} hits."
                             " Blue is lower, orange is higher, red is no hit.")
+        self.draw()
+
+    def import_collision_baseline(self) -> None:
+        if self.collision_scan is None:
+            messagebox.showinfo("Collision comparison", "Import the edited map's scan log first.", parent=self)
+            return
+        chosen = filedialog.askopenfilename(title="Import original map groundscan log",
+                                            filetypes=[("Game log", "*.log"), ("Text", "*.txt"),
+                                                       ("All files", "*.*")])
+        if not chosen:
+            return
+        try:
+            baseline = latest_collision_scan(Path(chosen).read_text(encoding="utf-8", errors="replace"))
+            if baseline is None:
+                raise ValueError("No complete groundscan block found in this log.")
+            changes = compare_collision_scans(baseline, self.collision_scan)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Collision comparison", str(error), parent=self)
+            return
+        self.collision_baseline = baseline
+        counts = {kind: sum(change.kind == kind for change in changes)
+                  for kind in ("raised", "lowered", "added", "removed")}
+        self.status_var.set("Collision vs original: " + ", ".join(
+            f"{counts[kind]} {kind}" for kind in counts) +
+            ". Orange is raised, blue lowered, green added, pink removed.")
         self.draw()
 
     def open_collision_mesh(self) -> CollisionMeshView | None:
@@ -1252,6 +1288,7 @@ class MapEditor(tk.Tk):
         self.map_collision_groups = {}
         self.map_collision_bounds = {}
         self.collision_scan = None
+        self.collision_baseline = None
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -1288,6 +1325,7 @@ class MapEditor(tk.Tk):
         self.map_collision_groups = {}
         self.map_collision_bounds = {}
         self.collision_scan = None
+        self.collision_baseline = None
         self.safe_templates = {}
         self.map_profiles = {}
         self.map_textures = {}
@@ -1947,6 +1985,7 @@ class MapEditor(tk.Tk):
         self.map_collision_groups = collisions
         self.map_collision_bounds = collision_bounds
         self.collision_scan = None
+        self.collision_baseline = None
         self.safe_templates = {}
         for index, instance in enumerate(found):
             if instance.extra == 0xFFFFFFFF:

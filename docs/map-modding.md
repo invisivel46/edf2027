@@ -218,6 +218,11 @@ heights over the map: blue for lower hits, orange for higher hits, and red
 for misses. It imports the latest complete scan in the log. The preview is
 temporary and is cleared when another map or project opens. Its 49 points
 do not replace a collision mesh.
+To inspect a mod's effect on collision, import its scan first, then choose
+**Compare baseline…** and open a log from the original map. Both scans must
+use the same center, radius, and base Y. The overlay marks raised cells orange,
+lowered cells blue, new hits green, removed hits pink, and unchanged cells gray.
+Changes within 0.05 world units count as unchanged.
 To place several copies of a model, choose it under **Model**, enable **Stamp
 model**, and left-click the map. **Snap 10** also applies to stamped positions.
 Each stamp uses a compatible original instance as its template; the status line
