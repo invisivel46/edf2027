@@ -111,18 +111,27 @@ def validate_project(data: dict) -> dict:
             raise ValueError("BVM edits must name Mission.bvm or Before.bvm")
         source = edit.get("source_path")
         digest = edit.get("source_sha256")
-        replacements = edit.get("strings")
+        replacements = edit.get("strings", {})
+        operands = edit.get("operands", {})
         if not isinstance(source, str) or not source.strip() or Path(source).name != filename or \
                 Path(source).parent.name != data["mission"]:
             raise ValueError(f"{filename} needs a source inside {data['mission']}")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError(f"{filename} needs its source SHA-256")
-        if not isinstance(replacements, dict) or not 1 <= len(replacements) <= 1000 or any(
+        if not isinstance(replacements, dict) or len(replacements) > 1000 or any(
             not isinstance(offset, str) or not offset.isdigit() or
             not isinstance(value, str) or not value or "\0" in value
             for offset, value in replacements.items()
         ):
             raise ValueError(f"{filename} needs offset-to-string replacements")
+        if not isinstance(operands, dict) or len(operands) > 10000 or any(
+            not isinstance(offset, str) or not offset.isdigit() or
+            not isinstance(value, str) or not re.fullmatch(r"(?:[0-9a-f]{2})+", value)
+            for offset, value in operands.items()
+        ):
+            raise ValueError(f"{filename} needs offset-to-hex operand replacements")
+        if not replacements and not operands:
+            raise ValueError(f"{filename} has no BVM edits")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
         raise ValueError("Map source path must be text")
@@ -207,8 +216,10 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
         source_bvm = Path(edit["source_path"])
         destination = output / "assets" / "Mission" / project["mission"] / filename
         export_strings(source_bvm, destination,
-                       {int(offset): value for offset, value in edit["strings"].items()},
-                       edit["source_sha256"])
+                       {int(offset): value for offset, value in edit.get("strings", {}).items()},
+                       edit["source_sha256"],
+                       {int(offset): bytes.fromhex(value) for offset, value in
+                        edit.get("operands", {}).items()})
     if project["spawns"] or project.get("script", "").strip():
         script = output / "scripts" / "mission.cfg"
         script.parent.mkdir(parents=True, exist_ok=True)

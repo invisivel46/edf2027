@@ -122,8 +122,20 @@ scenario edits. Project undo and redo includes the queued BVM changes. You can
 also choose **Export patched BVM** to write a separate compressed file without
 changing the extracted original. Place that export at, for example,
 `mod/assets/Mission/M202/Mission.bvm` and stage the mod through the loader.
+**Inspect / edit code** lists the constructor and mission instructions with
+function labels. Select an instruction with an operand, enter replacement
+bytes as hex, and use **Change operand**. The opcode and operand width stay
+fixed, so code and jump addresses do not shift. Four-byte `push` instructions
+also have a **Float32 push value** field for direct numeric edits. This is for advanced script
+edits: changing a numeric value, string offset, call ID, or jump offset can
+change mission behavior. The decoder parsed 28,790 main instructions and 113
+constructor instructions across the 85 local mission BVMs. Opcode lengths and
+names were cross-checked with the
+[community EDF mission tools](https://github.com/mp-s/edftools).
+For a text listing, run `python tools/bvm.py path/to/Mission.bvm --code all`.
 Only use names or resources the game can resolve. This edits string references,
-not BVM instructions or control flow. The BVM header and string region follow
+and existing instruction operands, but does not add or remove instructions.
+The BVM header and string region follow
 the [community BVM format notes](https://github.com/KCreator/Earth-Defence-Force-Documentation/wiki/BVM-format)
 and were checked against the 85 local EDF 2017 mission BVM files.
 Addition and removal support source objects with `extra == 0xffffffff`; other instances have linked

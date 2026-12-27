@@ -18,6 +18,118 @@ class BvmString:
     text: str
 
 
+@dataclass(frozen=True)
+class BvmInstruction:
+    offset: int  # decoded file offset of the opcode
+    section: str
+    address: int  # offset relative to this section's first instruction
+    opcode: int
+    mnemonic: str
+    operand: bytes
+
+
+@dataclass(frozen=True)
+class BvmFunction:
+    name: str
+    address: int  # main-code relative address
+
+
+_SIMPLE = {
+    0x01: ("cvtstore", 1), 0x02: ("pop", 0), 0x03: ("pushtop", 0),
+    0x04: ("add", 1), 0x05: ("sub", 1), 0x06: ("mult", 1),
+    0x07: ("div", 1), 0x08: ("mod", 1), 0x09: ("neg", 1),
+    0x0A: ("inc", 1), 0x0B: ("dec", 1),
+    0x0C: ("sar", 0), 0x0D: ("sll", 0), 0x0E: ("and", 0),
+    0x0F: ("or", 0), 0x10: ("xor", 0), 0x11: ("not", 0),
+    0x12: ("ftoi", 0), 0x13: ("itof", 0),
+    0x1D: ("testnand", 1), 0x1E: ("testor", 1), 0x1F: ("testz", 1),
+    0x20: ("testg", 1), 0x21: ("testge", 1), 0x22: ("teste", 1),
+    0x23: ("testne", 1), 0x24: ("testle", 1), 0x25: ("testl", 1),
+    0x2A: ("ret", 0), 0x30: ("exit", 0),
+    0x31: ("printnum", 1), 0x32: ("printstr", 0), 0x33: ("push_one", 0),
+    0x36: ("store", 0),
+}
+_SIZED = {
+    0x14: "loadabs", 0x15: "push", 0x16: "storeabs",
+    0x17: "loadrel", 0x18: "pushrel", 0x19: "storerel",
+    0x1A: "pushstr", 0x1B: "addrel", 0x1C: "subrel",
+    0x26: "jmpf", 0x27: "jmpt", 0x28: "jmp", 0x29: "call",
+    0x2B: "cuscall", 0x2C: "cuscall0", 0x2D: "cuscall1",
+    0x2E: "cuscall2", 0x2F: "cuscall3",
+    0x34: "jmpne", 0x35: "jmpe",
+}
+_OPCODES = dict(_SIMPLE)
+for _base, _name in _SIZED.items():
+    for _prefix, _size in ((0x00, 0), (0x40, 1), (0x80, 2), (0xC0, 4)):
+        _OPCODES[_base | _prefix] = (_name, _size)
+
+
+def _regions(data: bytes) -> tuple[int, int, int]:
+    if len(data) < 0x50 or data[:4] != b" MVB":
+        raise ValueError("unsupported EDF 2017 BVM header")
+    constructor, main, text = struct.unpack_from(">III", data, 0x30)
+    if not 0x50 <= constructor <= main < text <= len(data):
+        raise ValueError("BVM code region bounds are invalid")
+    return constructor, main, text
+
+
+def instructions(data: bytes, section: str = "main") -> list[BvmInstruction]:
+    constructor, main, text = _regions(data)
+    if section == "main":
+        start, end = main, text
+    elif section == "constructor":
+        start, end = constructor, main
+    else:
+        raise ValueError("BVM section must be main or constructor")
+    found = []
+    cursor = start
+    while cursor < end:
+        opcode = data[cursor]
+        if opcode not in _OPCODES:
+            raise ValueError(f"unknown BVM opcode {opcode:#x} at {cursor:#x}")
+        mnemonic, size = _OPCODES[opcode]
+        if cursor + 1 + size > end:
+            raise ValueError(f"truncated BVM operand at {cursor:#x}")
+        found.append(BvmInstruction(cursor, section, cursor - start, opcode, mnemonic,
+                                    data[cursor + 1:cursor + 1 + size]))
+        cursor += 1 + size
+    return found
+
+
+def functions(data: bytes) -> list[BvmFunction]:
+    _, main, _ = _regions(data)
+    count, table = struct.unpack_from(">II", data, 0x20)
+    if count > 10000 or table < 0x50 or table + count * 16 > main:
+        raise ValueError("BVM function table bounds are invalid")
+    code_addresses = {item.address for item in instructions(data)}
+    found = []
+    for index in range(count):
+        address, name_offset = struct.unpack_from(">II", data, table + index * 16)
+        if address not in code_addresses:
+            raise ValueError(f"BVM function {index} does not start at an instruction")
+        if not 0 <= name_offset < len(data):
+            raise ValueError(f"BVM function {index} name is out of range")
+        end = data.find(b"\0", name_offset)
+        if end < 0:
+            raise ValueError(f"BVM function {index} name is unterminated")
+        found.append(BvmFunction(data[name_offset:end].decode("cp932", errors="replace"), address))
+    return found
+
+
+def replace_operands(data: bytes, replacements: dict[int, bytes]) -> bytes:
+    available = {item.offset: item for section in ("constructor", "main")
+                 for item in instructions(data, section)}
+    patched = bytearray(data)
+    for offset, operand in replacements.items():
+        item = available.get(offset) if type(offset) is int else None
+        if item is None:
+            raise ValueError(f"BVM instruction offset {offset!r} does not exist")
+        if not isinstance(operand, bytes) or len(operand) != len(item.operand) or not operand:
+            raise ValueError(f"BVM instruction at {offset:#x} needs {len(item.operand)} operand bytes")
+        patched[offset + 1:offset + 1 + len(operand)] = operand
+    return bytes(patched)
+
+
 def strings(data: bytes) -> list[BvmString]:
     """Read the null-terminated CP932 string region of a decoded EDF3 BVM."""
     if len(data) < 0x50 or data[:4] != b" MVB":
@@ -60,7 +172,8 @@ def replace_strings(data: bytes, replacements: dict[int, str]) -> bytes:
 
 
 def export_strings(source: Path, output: Path, replacements: dict[int, str],
-                   expected_sha256: str | None = None) -> None:
+                   expected_sha256: str | None = None,
+                   operand_replacements: dict[int, bytes] | None = None) -> None:
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output:
         raise ValueError("cannot overwrite the original BVM")
@@ -68,6 +181,8 @@ def export_strings(source: Path, output: Path, replacements: dict[int, str],
     if expected_sha256 and hashlib.sha256(compressed).hexdigest() != expected_sha256:
         raise ValueError("the source BVM changed since it was opened")
     patched = replace_strings(decode(compressed), replacements)
+    if operand_replacements:
+        patched = replace_operands(patched, operand_replacements)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.stem + ".tmp" + output.suffix)
     try:
@@ -80,9 +195,21 @@ def export_strings(source: Path, output: Path, replacements: dict[int, str],
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--code", choices=("main", "constructor", "all"),
+                        help="list decoded instructions instead of strings")
     args = parser.parse_args()
-    for item in strings(decode(args.source.read_bytes())):
-        print(f"{item.offset:08x}  {len(item.raw):4d}  {item.text}")
+    data = decode(args.source.read_bytes())
+    if args.code:
+        labels = {item.address: item.name for item in functions(data)}
+        sections = ("constructor", "main") if args.code == "all" else (args.code,)
+        for section in sections:
+            for item in instructions(data, section):
+                label = labels.get(item.address, "") if section == "main" else ""
+                print(f"{item.offset:08x}  {section[:1]}:{item.address:05x}  "
+                      f"{item.mnemonic:11} {item.operand.hex():8}  {label}")
+    else:
+        for item in strings(data):
+            print(f"{item.offset:08x}  {len(item.raw):4d}  {item.text}")
 
 
 if __name__ == "__main__":

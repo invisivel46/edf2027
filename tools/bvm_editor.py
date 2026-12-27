@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
+import struct
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable
 
-from bvm import export_strings, replace_strings, strings
+from bvm import (export_strings, functions, instructions, replace_operands,
+                 replace_strings, strings)
 from sgsl import decode
 
 
 class BvmEditor(tk.Toplevel):
     def __init__(self, parent: tk.Misc, source: Path,
                  initial: dict[int, str] | None = None,
-                 on_save: Callable[[Path, str, dict[int, str]], None] | None = None):
+                 on_save: Callable[[Path, str, dict[int, str], dict[int, bytes]], None] | None = None,
+                 initial_operands: dict[int, bytes] | None = None):
         compressed = source.read_bytes()
         self.decoded = decode(compressed)
         self.entries = strings(self.decoded)
@@ -23,6 +27,8 @@ class BvmEditor(tk.Toplevel):
         self.source_sha256 = hashlib.sha256(compressed).hexdigest()
         self.replacements: dict[int, str] = dict(initial or {})
         replace_strings(self.decoded, self.replacements)
+        self.operand_replacements: dict[int, bytes] = dict(initial_operands or {})
+        replace_operands(self.decoded, self.operand_replacements)
         self.on_save = on_save
         super().__init__(parent)
         self.title(f"Map Lab BVM strings — {source.parent.name}/{source.name}")
@@ -61,6 +67,8 @@ class BvmEditor(tk.Toplevel):
         if self.on_save is not None:
             ttk.Button(actions, text="Use in Map Lab mod", command=self.save_to_project).pack(
                 side="left", padx=(7, 0))
+        ttk.Button(actions, text="Inspect / edit code", command=self.open_code).pack(
+            side="left", padx=(7, 0))
         ttk.Button(actions, text="Export patched BVM", command=self.export).pack(side="right")
         self.names.bind("<<ListboxSelect>>", self.show)
         self.filter_var.trace_add("write", lambda *_: self.refresh())
@@ -117,12 +125,142 @@ class BvmEditor(tk.Toplevel):
             self.refresh(item.offset)
 
     def save_to_project(self) -> None:
-        self.on_save(self.source, self.source_sha256, dict(self.replacements))
+        self.on_save(self.source, self.source_sha256, dict(self.replacements),
+                     dict(self.operand_replacements))
         messagebox.showinfo("Map Lab project", "BVM changes added to this Map Lab project. "
                             "Use Build mod to package them.", parent=self)
 
+    def open_code(self) -> None:
+        code = instructions(self.decoded, "constructor") + instructions(self.decoded)
+        labels = {item.address: item.name for item in functions(self.decoded)}
+        window = tk.Toplevel(self)
+        window.title("Mission BVM instructions")
+        window.geometry("900x650")
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=f"{len(code)} instructions · fixed-width operand editing",
+                  font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="Enter operand bytes as hex. Opcode and instruction size stay fixed.").pack(
+            anchor="w", pady=(4, 8))
+        filter_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=filter_var).pack(fill="x", pady=(0, 8))
+        listing = ttk.Frame(frame)
+        listing.pack(fill="both", expand=True)
+        names = tk.Listbox(listing, bg="#172632", fg="#e4f1f2",
+                           selectbackground="#177f91", exportselection=False,
+                           font=("Consolas", 10))
+        scrollbar = ttk.Scrollbar(listing, orient="vertical", command=names.yview)
+        names.configure(yscrollcommand=scrollbar.set)
+        names.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        detail_var = tk.StringVar()
+        ttk.Label(frame, textvariable=detail_var, wraplength=870).pack(anchor="w", pady=(8, 5))
+        operand_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=operand_var).pack(fill="x", pady=(0, 8))
+        float_row = ttk.Frame(frame)
+        float_row.pack(fill="x", pady=(0, 8))
+        ttk.Label(float_row, text="Float32 push value").pack(side="left")
+        float_var = tk.StringVar()
+        float_entry = ttk.Entry(float_row, textvariable=float_var, width=18)
+        float_entry.pack(side="left", padx=(8, 7))
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x")
+        visible = []
+
+        def selected():
+            selection = names.curselection()
+            return visible[selection[0]] if selection else None
+
+        def show(_event=None):
+            item = selected()
+            if item is None:
+                detail_var.set("")
+                operand_var.set("")
+                float_var.set("")
+                float_entry.configure(state="disabled")
+                float_button.configure(state="disabled")
+                return
+            label = labels.get(item.address) if item.section == "main" else None
+            detail_var.set(f"{item.section} {item.address:#x} · decoded offset {item.offset:#x} · "
+                           f"opcode {item.opcode:#04x} {item.mnemonic} · {len(item.operand)} operand bytes" +
+                           (f" · function {label}" if label else ""))
+            operand_var.set(self.operand_replacements.get(item.offset, item.operand).hex())
+            is_float = item.mnemonic == "push" and len(item.operand) == 4
+            float_entry.configure(state="normal" if is_float else "disabled")
+            float_button.configure(state="normal" if is_float else "disabled")
+            float_var.set(f"{struct.unpack('<f', self.operand_replacements.get(item.offset, item.operand))[0]:g}"
+                          if is_float else "")
+
+        def refresh(keep: int | None = None):
+            current = keep if keep is not None else (selected().offset if selected() else None)
+            query = filter_var.get().casefold()
+            visible[:] = [item for item in code
+                          if query in item.mnemonic.casefold() or query in f"{item.address:x}" or
+                          query in labels.get(item.address, "").casefold()]
+            names.delete(0, "end")
+            for item in visible:
+                label = labels.get(item.address, "") if item.section == "main" else ""
+                operand = self.operand_replacements.get(item.offset, item.operand)
+                names.insert("end", f"{'*' if item.offset in self.operand_replacements else ' '} "
+                             f"{item.section[:1]}:{item.address:05x}  {item.mnemonic:11} "
+                             f"{operand.hex():8}  {label}")
+            if visible:
+                index = next((i for i, item in enumerate(visible) if item.offset == current), 0)
+                names.selection_set(index)
+                names.see(index)
+            show()
+
+        def change():
+            item = selected()
+            if item is None:
+                return
+            try:
+                operand = bytes.fromhex(operand_var.get().strip())
+                replace_operands(self.decoded, {item.offset: operand})
+            except (ValueError, TypeError) as error:
+                messagebox.showerror("Invalid operand", str(error), parent=window)
+                return
+            if operand == item.operand:
+                self.operand_replacements.pop(item.offset, None)
+            else:
+                self.operand_replacements[item.offset] = operand
+            refresh(item.offset)
+
+        def revert():
+            item = selected()
+            if item is not None:
+                self.operand_replacements.pop(item.offset, None)
+                refresh(item.offset)
+
+        def set_float():
+            item = selected()
+            if item is None or item.mnemonic != "push" or len(item.operand) != 4:
+                return
+            try:
+                value = float(float_var.get())
+                if not math.isfinite(value):
+                    raise ValueError("Float value must be finite")
+                operand = struct.pack("<f", value)
+                replace_operands(self.decoded, {item.offset: operand})
+            except (OverflowError, ValueError) as error:
+                messagebox.showerror("Invalid float", str(error), parent=window)
+                return
+            if operand == item.operand:
+                self.operand_replacements.pop(item.offset, None)
+            else:
+                self.operand_replacements[item.offset] = operand
+            refresh(item.offset)
+
+        float_button = ttk.Button(float_row, text="Set float", command=set_float)
+        float_button.pack(side="left")
+        ttk.Button(actions, text="Change operand", command=change).pack(side="left")
+        ttk.Button(actions, text="Revert operand", command=revert).pack(side="left", padx=(7, 0))
+        names.bind("<<ListboxSelect>>", show)
+        filter_var.trace_add("write", lambda *_: refresh())
+        refresh()
+
     def export(self) -> None:
-        if not self.replacements:
+        if not self.replacements and not self.operand_replacements:
             messagebox.showinfo("No changes", "Change a string before exporting.", parent=self)
             return
         chosen = filedialog.asksaveasfilename(title="Export to mod/assets/Mission/M###/Mission.bvm",
@@ -131,7 +269,8 @@ class BvmEditor(tk.Toplevel):
         if not chosen:
             return
         try:
-            export_strings(self.source, Path(chosen), self.replacements, self.source_sha256)
+            export_strings(self.source, Path(chosen), self.replacements, self.source_sha256,
+                           self.operand_replacements)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot export BVM", str(error), parent=self)
             return

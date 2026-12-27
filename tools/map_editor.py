@@ -818,22 +818,27 @@ class MapEditor(tk.Tk):
             if edit and hashlib.sha256(source.read_bytes()).hexdigest() != edit["source_sha256"]:
                 raise ValueError("This project's BVM edits belong to a different source file")
 
-            def save_to_project(path: Path, digest: str, replacements: dict[int, str]) -> None:
+            def save_to_project(path: Path, digest: str, replacements: dict[int, str],
+                                operands: dict[int, bytes]) -> None:
                 self._sync_project()
                 before = self._layout_snapshot()
                 edits = self.project.setdefault("bvm_edits", {})
-                if replacements:
+                if replacements or operands:
                     edits[path.name] = {"source_path": str(path.resolve()),
                                         "source_sha256": digest,
-                                        "strings": {str(offset): value for offset, value in replacements.items()}}
+                                        "strings": {str(offset): value for offset, value in replacements.items()},
+                                        "operands": {str(offset): value.hex() for offset, value in operands.items()}}
                 else:
                     edits.pop(path.name, None)
                 self._record_layout(before)
-                self.status_var.set(f"Saved {len(replacements)} {path.name} string edits to the Map Lab project.")
+                self.status_var.set(f"Saved {len(replacements)} strings and {len(operands)} operands "
+                                    f"from {path.name} to the Map Lab project.")
 
             BvmEditor(self, source,
-                      {int(offset): value for offset, value in edit["strings"].items()} if edit else None,
-                      save_to_project if attach else None)
+                      {int(offset): value for offset, value in edit.get("strings", {}).items()} if edit else None,
+                      save_to_project if attach else None,
+                      {int(offset): bytes.fromhex(value) for offset, value in
+                       edit.get("operands", {}).items()} if edit else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open BVM", str(error), parent=self)
 
