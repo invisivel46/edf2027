@@ -49,6 +49,10 @@ def validate_project(data: dict) -> dict:
         delay = item.get("delay", 0)
         if type(delay) not in (int, float) or not 0 <= delay <= 3600:
             raise ValueError(f"Spawn {i}: delay must be 0..3600 seconds")
+        if "spacing" in item:
+            spacing = item["spacing"]
+            if type(spacing) not in (int, float) or not 0.5 <= spacing <= 100:
+                raise ValueError(f"Spawn {i}: spacing must be 0.5..100")
         if "trigger_radius" in item:
             radius = item["trigger_radius"]
             if type(radius) not in (int, float) or not 0.1 <= radius <= 100000:
@@ -211,6 +215,22 @@ def load_project(path: Path) -> dict:
     return validate_project(json.loads(path.read_text(encoding="utf-8")))
 
 
+def formation_offsets(count: int, spacing: float = 5) -> list[tuple[float, float]]:
+    """Preview the native fixed-position spawn rings with a zero heading."""
+    if count < 1 or not 0.5 <= spacing <= 100:
+        raise ValueError("formation needs a positive count and spacing of 0.5..100")
+    result = [(0.0, 0.0)]
+    radius = float(spacing)
+    while len(result) < count:
+        capacity = max(6, int(2 * math.pi * radius / spacing))
+        here = min(capacity, count - len(result))
+        for index in range(here):
+            angle = 2 * math.pi * index / here
+            result.append((math.sin(angle) * radius, math.cos(angle) * radius))
+        radius += spacing * 1.2
+    return result[:count]
+
+
 def compile_script(project: dict) -> str:
     lines = [
         "// EDF2027 map project: " + project["name"].replace("\n", " "),
@@ -222,7 +242,8 @@ def compile_script(project: dict) -> str:
         if "trigger_radius" in item:
             lines.append(f"whennear {item['x']:g} {item['z']:g} {item['trigger_radius']:g} "
                          f"spawn {item['type']} {item['count']} "
-                         f"{item['x']:g} {item['y']:g} {item['z']:g}")
+                         f"{item['x']:g} {item['y']:g} {item['z']:g}"
+                         + (f" {item['spacing']:g}" if 'spacing' in item else ""))
     elapsed = 0.0
     for item in sorted((wave for wave in project["spawns"] if "trigger_radius" not in wave),
                        key=lambda entry: entry.get("delay", 0)):
@@ -237,6 +258,7 @@ def compile_script(project: dict) -> str:
         lines.append(
             f"spawn {item['type']} {item['count']} "
             f"{item['x']:g} {item['y']:g} {item['z']:g}"
+            + (f" {item['spacing']:g}" if 'spacing' in item else "")
         )
     if project.get("script", "").strip():
         lines.extend(["// Additional console commands", project["script"].rstrip()])

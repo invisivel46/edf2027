@@ -1,10 +1,11 @@
+import math
 import tempfile
 import unittest
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from map_mod import build_project_mod, compile_script, stage_assets, validate_project
+from map_mod import build_project_mod, compile_script, formation_offsets, stage_assets, validate_project
 from mod_manager import read_mod
 
 
@@ -55,6 +56,26 @@ class MapModTests(unittest.TestCase):
         project["spawns"][1]["delay"] = 0
         project["spawns"][1]["trigger_radius"] = 0
         with self.assertRaisesRegex(ValueError, "trigger radius"):
+            validate_project(project)
+
+    def test_fixed_wave_spacing_compiles_and_matches_ring_preview(self):
+        project = validate_project({
+            "format": "edf2027-map-v1", "name": "Formation", "mission": "M202",
+            "spawns": [
+                {"type": "ant", "count": 8, "x": 10, "y": 0, "z": 20,
+                 "delay": 2, "spacing": 12},
+                {"type": "redant", "count": 3, "x": 30, "y": 0, "z": 40,
+                 "trigger_radius": 25, "spacing": 10},
+            ]})
+        script = compile_script(project)
+        self.assertIn("spawn ant 8 10 0 20 12", script)
+        self.assertIn("whennear 30 40 25 spawn redant 3 30 0 40 10", script)
+        offsets = formation_offsets(8, 12)
+        self.assertEqual(len(offsets), 8)
+        self.assertEqual(offsets[0], (0, 0))
+        self.assertAlmostEqual(max(math.hypot(x, z) for x, z in offsets), 26.4)
+        project["spawns"][0]["spacing"] = 0.1
+        with self.assertRaisesRegex(ValueError, "spacing"):
             validate_project(project)
 
     def test_staging_keeps_original_and_applies_override(self):

@@ -76,3 +76,9 @@ def test_independent_area_event_checks_zone_and_nested_command():
     assert "radius" in check_script("whennear 456 -124 0 spawn ant 6 340 0 -150")[0].message
     assert "spawn count" in check_script("whennear 456 -124 50 spawn ant 0 340 0 -150")[0].message
     assert "immediate" in check_script("whennear 456 -124 50 wait 2s")[0].message
+
+
+def test_fixed_spawn_spacing_is_checked():
+    assert check_script("spawn ant 8 340 0 -150 12\n"
+                        "whennear 340 -150 30 spawn redant 3 340 0 -150 10") == []
+    assert "spacing" in check_script("spawn ant 8 340 0 -150 0.1")[0].message

@@ -49,12 +49,12 @@ def create_project(source: Path) -> dict:
         "name": "City Ambush",
         "mission": "M202",
         "spawns": [
-            {"type": "ant", "count": 8, "x": 340, "y": 0, "z": -150, "delay": 3},
-            {"type": "ant", "count": 8, "x": 320, "y": 0, "z": -80, "delay": 10},
-            {"type": "spider", "count": 4, "x": 380, "y": 0, "z": -220, "delay": 18},
-            {"type": "ufo", "count": 2, "x": 280, "y": 70, "z": -150, "delay": 30},
+            {"type": "ant", "count": 8, "x": 340, "y": 0, "z": -150, "delay": 3, "spacing": 10},
+            {"type": "ant", "count": 8, "x": 320, "y": 0, "z": -80, "delay": 10, "spacing": 12},
+            {"type": "spider", "count": 4, "x": 380, "y": 0, "z": -220, "delay": 18, "spacing": 15},
+            {"type": "ufo", "count": 2, "x": 280, "y": 70, "z": -150, "delay": 30, "spacing": 25},
             {"type": "redant", "count": 3, "x": 340, "y": 0, "z": -150,
-             "delay": 0, "trigger_radius": 35},
+             "delay": 0, "trigger_radius": 35, "spacing": 10},
         ],
         "script": ("// Allied reinforcements arrive after the invader waves.\n"
                    "place tank 456 0 -124 90\n"

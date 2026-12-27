@@ -32,6 +32,9 @@ def test_examples_match_registered_game_commands_and_inspector():
     assert all(not check_script(command.example) for command in catalog)
     assert next(command.example for command in catalog if command.name == "spawn") == (
         "spawn ant 2 340 0 -150")
+    spaced = command_catalog(340, 0, -150, "ant", 2, "M202", 12)
+    assert next(command.example for command in spaced if command.name == "spawn") == (
+        "spawn ant 2 340 0 -150 12")
 
 
 def test_palette_search_inserts_at_script_cursor():

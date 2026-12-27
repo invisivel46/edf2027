@@ -16,7 +16,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
-from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
+from map_mod import SPAWN_TYPES, build_project_mod, compile_script, formation_offsets, load_project, validate_project
 from map_script_check import check_script
 from map_brush import stroke_samples
 from script_command_palette import ScriptCommandPalette, command_catalog
@@ -96,6 +96,7 @@ class MapEditor(tk.Tk):
         self.y_var = tk.StringVar(value="0")
         self.z_var = tk.StringVar(value="0")
         self.delay_var = tk.StringVar(value="0")
+        self.spacing_var = tk.StringVar(value="5")
         self.area_trigger_var = tk.BooleanVar(value=False)
         self.trigger_radius_var = tk.StringVar(value="30")
         self.wait_clear_var = tk.BooleanVar(value=False)
@@ -251,7 +252,7 @@ class MapEditor(tk.Tk):
                                             ("X", self.x_var), ("Y", self.y_var),
                                             ("Z", self.z_var), ("Delay (s)", self.delay_var),
                                             ("Rot X", self.rx_var), ("Rot Y", self.ry_var),
-                                            ("Rot Z", self.rz_var))):
+                                            ("Rot Z", self.rz_var), ("Wave spacing", self.spacing_var))):
             ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w", pady=3)
             if label == "Type":
                 widget = ttk.Combobox(fields, textvariable=var, values=SPAWN_TYPES, state="readonly")
@@ -263,18 +264,18 @@ class MapEditor(tk.Tk):
         fields.columnconfigure(1, weight=1)
         self.wait_clear_check = ttk.Checkbutton(fields, text="Wait for invaders before wave",
                                                 variable=self.wait_clear_var)
-        self.wait_clear_check.grid(row=9, column=0, columnspan=2, sticky="w", pady=(8, 3))
-        for row, label, variable in ((10, "Max remaining", self.clear_max_var),
-                                     (11, "Timeout (s; 0 = none)", self.clear_timeout_var)):
+        self.wait_clear_check.grid(row=10, column=0, columnspan=2, sticky="w", pady=(8, 3))
+        for row, label, variable in ((11, "Max remaining", self.clear_max_var),
+                                     (12, "Timeout (s; 0 = none)", self.clear_timeout_var)):
             ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w", pady=3)
             ttk.Entry(fields, textvariable=variable, width=14).grid(
                 row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
         ttk.Checkbutton(fields, text="Trigger this wave near player",
-                        variable=self.area_trigger_var).grid(row=12, column=0, columnspan=2,
+                        variable=self.area_trigger_var).grid(row=13, column=0, columnspan=2,
                                                             sticky="w", pady=(8, 3))
-        ttk.Label(fields, text="Area radius").grid(row=13, column=0, sticky="w", pady=3)
+        ttk.Label(fields, text="Area radius").grid(row=14, column=0, sticky="w", pady=3)
         ttk.Entry(fields, textvariable=self.trigger_radius_var, width=14).grid(
-            row=13, column=1, sticky="ew", padx=(8, 0), pady=3)
+            row=14, column=1, sticky="ew", padx=(8, 0), pady=3)
         self.area_trigger_var.trace_add("write", lambda *_: self._update_area_controls())
         actions = ttk.Frame(side)
         actions.pack(fill="x")
@@ -449,13 +450,22 @@ class MapEditor(tk.Tk):
         for i, spawn in enumerate(self.project["spawns"]):
             x, y = self._point(spawn["x"], spawn["z"])
             color = next((v for k, v in palette.items() if spawn["type"].startswith(k)), "#f4d87a")
+            if i == self.selected and spawn["count"] > 1:
+                offsets = formation_offsets(spawn["count"], spawn.get("spacing", 5))
+                outer = max(math.hypot(dx, dz) for dx, dz in offsets) * self.scale
+                c.create_oval(x-outer, y-outer, x+outer, y+outer,
+                              outline=color, dash=(2, 4))
+                if len(offsets) <= 80:
+                    for dx, dz in offsets:
+                        px, py = self._point(spawn["x"] + dx, spawn["z"] + dz)
+                        c.create_oval(px-2, py-2, px+2, py+2, fill=color, outline="")
             if "trigger_radius" in spawn:
                 r = spawn["trigger_radius"] * self.scale
                 c.create_oval(x-r, y-r, x+r, y+r, outline="#ffbd69", width=2, dash=(5, 3))
             radius = 11 if i == self.selected else 8
             c.create_oval(x-radius, y-radius, x+radius, y+radius, fill=color,
                           outline="#ffffff" if i == self.selected else "#101d29", width=2)
-            c.create_text(x+13, y-12, anchor="w", text=f"{spawn['type']} ×{spawn['count']}",
+            c.create_text(x+13, y-12, anchor="w", text=f"{spawn['type']} ×{spawn['count']} · s{spawn.get('spacing', 5):g}",
                           fill="#dce8ee", font=("Segoe UI", 9))
         c.create_rectangle(0, 0, min(width, 475), 24, fill="#101923", outline="")
         c.create_text(10, 12, anchor="w", text="X →   Z ↑   •   .xRes model footprints",
@@ -775,6 +785,7 @@ class MapEditor(tk.Tk):
         self.wait_clear_var.set(s.get("wait_clear", False))
         self.clear_max_var.set(str(s.get("clear_max_remaining", 0)))
         self.clear_timeout_var.set(str(s.get("clear_timeout", 0)))
+        self.spacing_var.set(str(s.get("spacing", 5)))
         self.trigger_radius_var.set(str(s.get("trigger_radius", 30)))
         self.area_trigger_var.set("trigger_radius" in s)
         if self.tree.exists(str(index)) and self.tree.selection() != (str(index),):
@@ -791,6 +802,11 @@ class MapEditor(tk.Tk):
             item = {"type": self.type_var.get(), "count": int(self.count_var.get()),
                     "x": float(self.x_var.get()), "y": float(self.y_var.get()),
                     "z": float(self.z_var.get()), "delay": float(self.delay_var.get())}
+            spacing = float(self.spacing_var.get())
+            if not math.isfinite(spacing) or not 0.5 <= spacing <= 100:
+                raise ValueError("Wave spacing must be 0.5..100")
+            if spacing != 5:
+                item["spacing"] = spacing
             if self.area_trigger_var.get():
                 radius = float(self.trigger_radius_var.get())
                 if not math.isfinite(radius) or not 0.1 <= radius <= 100000:
@@ -802,7 +818,7 @@ class MapEditor(tk.Tk):
                             clear_timeout=float(self.clear_timeout_var.get()))
             return item
         except ValueError as error:
-            messagebox.showerror("Invalid placement", str(error) if str(error).startswith("Area radius") else
+            messagebox.showerror("Invalid placement", str(error) if str(error).startswith(("Area radius", "Wave spacing")) else
                                  "Count, coordinates, and clear-wave values must be numbers.")
             return None
 
@@ -832,10 +848,13 @@ class MapEditor(tk.Tk):
             count = max(1, min(2000, int(self.count_var.get())))
         except ValueError:
             count = 1
+        spacing = number(self.spacing_var)
+        if not 0.5 <= spacing <= 100:
+            spacing = 5
         commands = command_catalog(number(self.x_var), number(self.y_var), number(self.z_var),
                                    self.type_var.get() if self.type_var.get() in SPAWN_TYPES else "ant",
                                    count, self.mission_var.get() if re.fullmatch(r"M\d{3}", self.mission_var.get())
-                                   else "M202")
+                                   else "M202", spacing)
         return ScriptCommandPalette(self, commands, self.insert_script_command)
 
     def open_menu_actions(self) -> tk.Toplevel:
@@ -986,11 +1005,12 @@ class MapEditor(tk.Tk):
             enemy = self.type_var.get()
             count = int(self.count_var.get())
             x, y, z = (float(var.get()) for var in (self.x_var, self.y_var, self.z_var))
+            spacing = float(self.spacing_var.get())
             if enemy not in SPAWN_TYPES or not 1 <= count <= 2000 or not all(
-                    -100000 <= value <= 100000 for value in (x, y, z)):
+                    -100000 <= value <= 100000 for value in (x, y, z)) or not 0.5 <= spacing <= 100:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid area wave", "Choose a spawn type, count 1..2000, and valid X/Y/Z coordinates.")
+            messagebox.showerror("Invalid area wave", "Choose a spawn type, count 1..2000, valid X/Y/Z, and spacing 0.5..100.")
             return
         radius = simpledialog.askfloat("Area wave", "Trigger radius around X/Z in game units",
                                        initialvalue=30, minvalue=0.1, maxvalue=100000, parent=self)
@@ -999,14 +1019,15 @@ class MapEditor(tk.Tk):
         insert = self.script_text.index("insert")
         if self.script_text.get(f"{insert} linestart", insert).strip():
             self.script_text.insert("insert", "\n")
+        spread = f" {spacing:g}" if spacing != 5 else ""
         if independent:
             self.script_text.insert("insert", f"whennear {x:g} {z:g} {radius:g} "
-                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
+                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}{spread}\n")
             self.status_var.set(f"Armed an independent {count} × {enemy} area wave.")
         else:
             self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n"
-                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}\n")
-            self.status_var.set(f"Added a {count} × {enemy} wave when player 1 enters the area.")
+                                  f"spawn {enemy} {count} {x:g} {y:g} {z:g}{spread}\n")
+            self.status_var.set(f"Added a {count} × {enemy} wave when a player enters the area.")
         self.draw()
 
     def insert_object(self) -> None:
@@ -1238,6 +1259,7 @@ class MapEditor(tk.Tk):
         self.name_var.set(self.project["name"]); self.mission_var.set("M202")
         self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
         self.area_trigger_var.set(False); self.trigger_radius_var.set("30")
+        self.spacing_var.set("5")
         self.script_text.delete("1.0", "end")
         self.refresh_tree(); self.fit()
 
@@ -1273,6 +1295,7 @@ class MapEditor(tk.Tk):
         self.name_var.set(project["name"]); self.mission_var.set(project["mission"])
         self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
         self.area_trigger_var.set(False); self.trigger_radius_var.set("30")
+        self.spacing_var.set("5")
         self.script_text.delete("1.0", "end")
         self.script_text.insert("1.0", project.get("script", ""))
         self.refresh_tree(); self.fit()

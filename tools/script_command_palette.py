@@ -18,8 +18,9 @@ class ScriptCommand:
 
 
 def command_catalog(x: float, y: float, z: float, enemy: str, count: int,
-                    mission: str) -> tuple[ScriptCommand, ...]:
+                    mission: str, spacing: float = 5) -> tuple[ScriptCommand, ...]:
     """Examples correspond to commands registered in console.cpp/console_game.cpp."""
+    spread = f" {spacing:g}" if spacing != 5 else ""
     return (
         ScriptCommand("Mission", "requiremission", "requiremission M###",
                       "Run this script only in the selected retail mission.", f"requiremission {mission}"),
@@ -28,16 +29,16 @@ def command_catalog(x: float, y: float, z: float, enemy: str, count: int,
         ScriptCommand("Timing", "wait", "wait <ticks | Ns | Nms>",
                       "Pause this script for simulation ticks or a time value.", "wait 5s"),
         ScriptCommand("Timing", "waitnear", "waitnear <x> <z> <radius> [timeout]",
-                      "Continue when player 1 enters this X/Z circle.", f"waitnear {x:g} {z:g} 30"),
+                      "Continue when any live player enters this X/Z circle.", f"waitnear {x:g} {z:g} 30"),
         ScriptCommand("Timing", "whennear", "whennear <x> <z> <radius> <command...>",
                       "Arm a one-shot area event without pausing later script lines.",
-                      f"whennear {x:g} {z:g} 30 spawn {enemy} {count} {x:g} {y:g} {z:g}"),
+                      f"whennear {x:g} {z:g} 30 spawn {enemy} {count} {x:g} {y:g} {z:g}{spread}"),
         ScriptCommand("Timing", "waitclear", "waitclear [max_remaining] [timeout]",
                       "Continue when live invaders fall to this count. Zero waits for all invaders to clear.",
                       "waitclear 0"),
-        ScriptCommand("Wave", "spawn", "spawn <type|list> [count] [distance | x y z]",
+        ScriptCommand("Wave", "spawn", "spawn <type|list> [count] [distance | x y z [spacing]]",
                       "Create an enemy wave at the inspector coordinates.",
-                      f"spawn {enemy} {count} {x:g} {y:g} {z:g}"),
+                      f"spawn {enemy} {count} {x:g} {y:g} {z:g}{spread}"),
         ScriptCommand("Wave", "killall", "killall [type|class|all|spawned] [remove]",
                       "Defeat enemies created by console scripts.", "killall spawned"),
         ScriptCommand("Object", "place", "place <asset> <x> <y> <z> [yaw]",

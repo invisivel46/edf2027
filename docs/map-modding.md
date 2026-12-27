@@ -2,12 +2,16 @@
 
 `Map Lab` edits **scenario placements** and existing `.xMap` object positions.
 It saves a JSON project and compiles spawn waves to EDF2027's existing console
-script format. The canvas uses game X/Z coordinates; Y, count, type and delay
+script format. The canvas uses game X/Z coordinates; Y, count, type, delay, and wave spacing
 are editable in the inspector. Drag a marker to move it, use the wheel to zoom,
 hold the middle mouse button to pan, use **Snap 10** for a ten-unit grid,
 and use **Fit** to frame your placements. **Undo** and **Redo** restore layout
 edits; the script text field has its own text undo. The script panel accepts
 extra EDF2027 console commands. The editor uses only Python's standard library.
+Select a wave to preview its fixed-position formation: the dashed circle shows
+its outer radius, and up to 80 enemies appear as small dots. The preview uses
+a zero heading; the game rotates the ring toward player 1's camera heading at
+spawn time. **Wave spacing** defaults to five world units and accepts 0.5–100.
 Use **Preview** above the script field to inspect the compiled commands before
 exporting them.
 Use **Commands** to search the game's mission, timing, wave, player, and debug

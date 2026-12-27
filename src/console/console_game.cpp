@@ -433,7 +433,8 @@ void Spawn(Invocation& in) {
   float base_y = origin.y;
   if (in.count() >= 5) {
     base_y = float(in.number(3));
-    spots = Rings(float(in.number(2)), float(in.number(4)), 0.0f, count, heading);
+    spots = Rings(float(in.number(2)), float(in.number(4)), 0.0f, count, heading,
+                  in.has(5) ? float(in.number(5)) : 5.0f);
   } else {
     const float distance = in.has(2) ? float(in.number(2)) : 30.0f;
     if (count == 1) spots.push_back({origin.x + std::sin(heading) * distance, origin.z + std::cos(heading) * distance});
@@ -744,13 +745,14 @@ void RegisterGameCommands(Registry& r) {
   static bool ticking = false;
   if (!ticking) { AddEngineTick(GameTick); ticking = true; }
   const auto on_off = [] { return std::vector<std::string>{"on", "off"}; };
-  r.Add({.name = "spawn", .usage = "spawn <type|list> [count] [distance | x y z]",
-         .help = "Create enemies around the player (a ring at distance, default 30) or at x y z",
+  r.Add({.name = "spawn", .usage = "spawn <type|list> [count] [distance | x y z [spacing]]",
+         .help = "Create enemies around the player or at x y z; fixed waves use ring spacing (default 5)",
          .args = {{.name = "type", .type = ArgType::Choice, .choices = [] { return TypeNames(true); }},
                   {.name = "count", .type = ArgType::Int, .optional = true, .min = 1, .max = 2000},
                   {.name = "distance|x", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
-                  {.name = "z", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+                  {.name = "z", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
+                  {.name = "spacing", .type = ArgType::Float, .optional = true, .min = 0.5, .max = 100}},
          .flags = kEngine | kCheat,
          .validate = [](const std::vector<std::string>& args) -> std::string {
            if (!args.empty() && Lower(args[0]) == "list") return args.size() == 1 ? "" : "spawn list takes no arguments";

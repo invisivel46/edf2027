@@ -42,16 +42,24 @@ def script_markers(script: str) -> list[ScriptMarker]:
                 continue
             if all(math.isfinite(value) for value in (x, y, z, yaw)):
                 markers.append(ScriptMarker(number, kind, words[1], x, z))
-        elif kind == "spawn" and len(words) == 6:
+        elif kind == "spawn" and len(words) in (6, 7):
             try:
                 count = int(words[2])
                 x, y, z = map(float, words[3:6])
             except ValueError:
                 continue
             if 1 <= count <= 2000 and all(math.isfinite(value) and abs(value) <= 100000
-                                           for value in (x, y, z)):
+                                           for value in (x, y, z)) and (len(words) == 6 or
+                                             _valid_spacing(words[6])):
                 markers.append(ScriptMarker(number, kind, f"{words[1]} ×{count}", x, z))
     return markers
+
+
+def _valid_spacing(text: str) -> bool:
+    try:
+        return 0.5 <= float(text) <= 100
+    except ValueError:
+        return False
 
 
 def move_script_marker(line: str, marker: ScriptMarker, x: float, z: float) -> str:

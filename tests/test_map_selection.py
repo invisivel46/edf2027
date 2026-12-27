@@ -74,3 +74,10 @@ def test_fixed_spawn_marker_moves_wave_without_changing_count_or_height():
     ]
     assert move_script_marker("  spawn ant 8 30  4 50", markers[0], -10, 80) == \
         "  spawn ant 8 -10  4 80"
+
+
+def test_fixed_spawn_marker_preserves_spacing_when_dragged():
+    script = "spawn ant 8 30 4 50 12"
+    marker = script_markers(script)[0]
+    assert move_script_marker(script, marker, -10, 80) == "spawn ant 8 -10 4 80 12"
+    assert script_markers("spawn ant 8 30 4 50 0.1") == []

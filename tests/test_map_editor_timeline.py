@@ -76,12 +76,14 @@ def test_area_wave_inspector_and_timeline_keep_trigger_independent():
         editor.wait_clear_var.set(True)
         editor.area_trigger_var.set(True)
         editor.trigger_radius_var.set("50")
+        editor.spacing_var.set("12")
         editor.add()
         assert editor.project["spawns"][0]["trigger_radius"] == 50
         assert editor.project["spawns"][0]["delay"] == 0
         assert not editor.project["spawns"][0].get("wait_clear", False)
         assert editor.tree.item("0", "values")[2] == "Zone"
-        assert "whennear 456 -124 50 spawn ant 3 456 0 -124" in compile_script(editor.project)
+        assert editor.project["spawns"][0]["spacing"] == 12
+        assert "whennear 456 -124 50 spawn ant 3 456 0 -124 12" in compile_script(editor.project)
         timeline = editor.open_wave_timeline()
         editor.update()
         assert timeline.canvas.find_withtag("select_0")

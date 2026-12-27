@@ -6,6 +6,8 @@ the cleared intersection,
 and places a tank and allied soldier after the waves
 for Mission 1 (`M202`). It uses the extracted game's own map assets and writes all
 outputs to new folders. The original extraction is left intact.
+The waves use wider formations than the default five-unit spacing: ants use
+10–12 units, spiders 15, UFOs 25, and the red-ant trap 10.
 
 ```powershell
 python tools/make_city_demo.py "E:/path/to/extracted/Map01/Map01.xMap" out/city-demo-001
@@ -31,6 +33,8 @@ arms when Mission 1 starts, while the four timed waves continue normally.
 Either live player can spring it in Cooperative Play.
 Its trigger is packaged and script-checked; reaching that intersection in a
 manual game session still needs a playtest.
+The new formation spacing builds and passes the script checker, but still
+needs an in-game run; the gameplay log below used the earlier default spacing.
 
 In the game, F1 opens the custom menu. Its **Map Lab** page lists staged packs,
 accepts a scenario `.cfg` path, and offers quick ant, spider, and UFO waves.

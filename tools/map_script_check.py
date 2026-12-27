@@ -100,8 +100,8 @@ def _check(words: list[str]) -> str | None:
     if name == "spawn":
         if args and args[0].casefold() == "list":
             return None if len(args) == 1 else "spawn list takes no arguments"
-        if len(args) not in (1, 2, 3, 5):
-            return "spawn needs a type, optional count, and either distance or x y z"
+        if len(args) not in (1, 2, 3, 5, 6):
+            return "spawn needs a type, optional count, and either distance or x y z [spacing]"
         if args[0].casefold() not in SPAWN_TYPES:
             return f"unknown spawn type: {args[0]}"
         if len(args) >= 2 and (not re.fullmatch(r"\+?[0-9]+", args[1]) or
@@ -109,8 +109,10 @@ def _check(words: list[str]) -> str | None:
             return "spawn count must be an integer from 1 to 2000"
         if len(args) == 3 and not _number(args[2], 0, 100000):
             return "spawn distance must be 0..100000"
-        if len(args) == 5 and not all(_number(value, -100000, 100000) for value in args[2:]):
+        if len(args) >= 5 and not all(_number(value, -100000, 100000) for value in args[2:5]):
             return "spawn x y z must each be within +/-100000"
+        if len(args) == 6 and not _number(args[5], 0.5, 100):
+            return "spawn spacing must be 0.5..100"
     elif name == "place":
         if len(args) not in (4, 5) or args[0].casefold() not in ("rock", "tank", "soldier", "helicopter", "bike"):
             return "place needs rock/tank/soldier/helicopter/bike and x y z [yaw]"

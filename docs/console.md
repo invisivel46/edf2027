@@ -97,7 +97,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 
 | command | flags | |
 |---|---|---|
-| `spawn <type\|list> [count] [distance \| x y z]` | engine, cheat | create enemies (below) |
+| `spawn <type\|list> [count] [distance \| x y z [spacing]]` | engine, cheat | create enemies (below) |
 | `place <asset> <x> <y> <z> [yaw]` | engine, mission, cheat | create one disc object at fixed coordinates; yaw is degrees |
 | `killall [type\|class\|all\|spawned] [remove]` | engine, mission, cheat | kill invaders |
 | `god [on\|off]` | engine, cheat | player invulnerable, kept at full health |
@@ -115,7 +115,9 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 **spawn.** `spawn list` prints the types. With a count and a distance (default 1 and 30)
 the objects stand on a ring of that radius around the player, the first straight ahead
 (in the camera's direction), further rings outwards when one is full; with `x y z` they
-ring that point. Ground types are dropped onto whatever is below them (the scatter
+ring that point. Fixed-position waves put the first enemy at the center, then
+spread the rest in rings. Optional `spacing` sets their separation from 0.5 to
+100 world units; the default is 5. Ground types are dropped onto whatever is below them (the scatter
 natives' sweep, from 1000 units up: a spot inside a building puts them on its roof);
 UFOs appear 30 units and carriers 80 units above the player's height. Each faces the
 player, belongs to the invaders (civilians to faction 3) and starts awake, so it attacks
