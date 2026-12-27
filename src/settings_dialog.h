@@ -15,6 +15,7 @@
 #include <rex/cvar.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
+#include <SDL3/SDL.h>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
@@ -30,6 +31,8 @@
 #include <windows.h>
 #endif
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -216,6 +219,20 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   }
 
  private:
+  struct MapScriptDialogState {
+    std::mutex mutex;
+    bool open = false;
+    std::optional<std::string> selected;
+  };
+
+  static void SDLCALL MapScriptFileCallback(void* userdata, const char* const* files, int) {
+    std::unique_ptr<std::shared_ptr<MapScriptDialogState>> owner(
+        static_cast<std::shared_ptr<MapScriptDialogState>*>(userdata));
+    std::lock_guard lock((*owner)->mutex);
+    (*owner)->open = false;
+    if (files && files[0]) (*owner)->selected = files[0];
+  }
+
   static constexpr int kSectionCount = 7;
   static constexpr int kControlsSection = 3;
   struct Section { const char* icon; const char* label; };
@@ -1324,6 +1341,21 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
 
   // ---- Map Lab / mission control ------------------------------------------------------
   bool DrawMapLab() {
+    bool file_dialog_open = false;
+    {
+      std::lock_guard lock(map_script_dialog_->mutex);
+      file_dialog_open = map_script_dialog_->open;
+      if (map_script_dialog_->selected) {
+        if (map_script_dialog_->selected->size() < map_script_path_.size()) {
+          std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s",
+                        map_script_dialog_->selected->c_str());
+          map_feedback_.clear();
+        } else {
+          map_feedback_ = "Script path is too long for the in-game menu.";
+        }
+        map_script_dialog_->selected.reset();
+      }
+    }
     ui::SectionHeading("Map Lab", metrics_);
     const std::string mission = edf::MissionLabel(console::CurrentMissionId());
     ImGui::TextDisabled("Last loaded mission: %s", mission.c_str());
@@ -1336,10 +1368,23 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
     ui::SectionHeading("Scenario script", metrics_);
     ImGui::TextWrapped("Run a .cfg script in the current mission. Scripts can contain timed waves and console commands.");
-    ImGui::SetNextItemWidth(-1);
+    ImGui::SetNextItemWidth(-140.0f * metrics_.scale);
     ImGui::InputText("##map_script", map_script_path_.data(), map_script_path_.size());
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
       ImGui::SetTooltip("Path to a Map Lab .cfg file. The mod loader fills this on launch.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(file_dialog_open);
+    if (ImGui::Button("Browse .cfg##map_script", ImVec2(0, 42.0f * metrics_.scale))) {
+      {
+        std::lock_guard lock(map_script_dialog_->mutex);
+        map_script_dialog_->open = true;
+      }
+      static const SDL_DialogFileFilter filters[] = {{"EDF2027 console script", "cfg"}};
+      SDL_ShowOpenFileDialog(&SettingsDialog::MapScriptFileCallback,
+                             new std::shared_ptr<MapScriptDialogState>(map_script_dialog_),
+                             nullptr, filters, 1, nullptr, false);
+    }
+    ImGui::EndDisabled();
     const bool running = !hooks_.game_running || hooks_.game_running();
     ImGui::BeginDisabled(!running || !map_script_path_[0]);
     bool resume = false;
@@ -1529,6 +1574,7 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   float pending_menu_scale_ = 0;
   std::string focus_help_;
   std::array<char, 1024> map_script_path_{};
+  std::shared_ptr<MapScriptDialogState> map_script_dialog_ = std::make_shared<MapScriptDialogState>();
   int map_wave_type_ = 0;
   int map_wave_count_ = 8;
   float map_wave_distance_ = 35.0f;
