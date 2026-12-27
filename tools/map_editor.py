@@ -219,6 +219,12 @@ class MapEditor(tk.Tk):
         ttk.Label(brush_actions, text="Spacing").pack(side="left", padx=(12, 5))
         ttk.Entry(brush_actions, textvariable=self.brush_spacing_var, width=7).pack(side="left")
         ttk.Label(brush_actions, text="units · drag on map").pack(side="left", padx=(5, 0))
+        collision_actions = ttk.Frame(side)
+        collision_actions.pack(fill="x", pady=(5, 0))
+        ttk.Button(collision_actions, text="Add collision probe",
+                   command=self.add_collision_probe).pack(side="left")
+        ttk.Label(collision_actions, text="Check selected X/Z in game log").pack(
+            side="left", padx=(8, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -801,6 +807,14 @@ class MapEditor(tk.Tk):
         self.script_text.insert("insert", f"place {asset} {x:g} {y:g} {z:g} {yaw:g}\n")
         self.status_var.set(f"Added {asset} to the scenario script at {x:g}, {y:g}, {z:g}.")
         self.draw()
+
+    def add_collision_probe(self) -> None:
+        if self.map_selected is None or not self.map_instances:
+            messagebox.showinfo("Collision probe", "Select a map object first.", parent=self)
+            return
+        x, y, z = self._map_transform(self.map_selected)[:3]
+        self.insert_script_command(f"groundprobe {x:g} {z:g} {y:g}")
+        self.status_var.set(f"Added a game collision probe at X {x:g}, Z {z:g}.")
 
     def apply(self) -> None:
         if self.mode_var.get() == "Map objects":

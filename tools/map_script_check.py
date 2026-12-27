@@ -145,6 +145,9 @@ def _check(words: list[str]) -> str | None:
     elif name == "teleport":
         if len(args) != 3 or not all(_number(value, -100000, 100000) for value in args):
             return "teleport needs x y z within +/-100000"
+    elif name == "groundprobe":
+        if len(args) not in (2, 3) or not all(_number(value, -100000, 100000) for value in args):
+            return "groundprobe needs x z [base_y] within +/-100000"
     elif name == "god":
         if len(args) > 1 or (args and args[0].casefold() not in
                              ("on", "off", "1", "0", "true", "false", "yes", "no")):

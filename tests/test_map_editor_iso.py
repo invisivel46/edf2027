@@ -29,8 +29,8 @@ def test_isometric_view_edits_selected_map_object_with_undo(tmp_path):
     editor.withdraw()
     try:
         editor.map_source = tmp_path / "Map01.xMap"
-        editor.map_instances = [SimpleNamespace(x=x, y=0, z=0, rx=0, ry=0, rz=0)
-                                for x in (0, 35)]
+        editor.map_instances = [SimpleNamespace(index=index, x=x, y=0, z=0, rx=0, ry=0, rz=0)
+                                for index, x in enumerate((0, 35))]
         editor.map_models = ["building.dxm", "building.dxm"]
         editor.map_profiles = {"building.dxm": ModelProfile((-5, 0, -5, 5, 20, 5), ())}
         editor.mode_var.set("Map objects")
@@ -56,6 +56,8 @@ def test_isometric_view_edits_selected_map_object_with_undo(tmp_path):
         assert zoomed[2] - zoomed[0] > panned[2] - panned[0]
         buttons = {child.cget("text"): child for child in _widgets(window)
                    if isinstance(child, ttk.Button)}
+        editor.add_collision_probe()
+        assert "groundprobe 0 0 0" in editor.script_text.get("1.0", "end")
         buttons["Raise 5"].invoke()
         assert editor.project["map_changes"]["0"][1] == 5
         buttons["Rotate +90°"].invoke()
@@ -69,6 +71,11 @@ def test_isometric_view_edits_selected_map_object_with_undo(tmp_path):
         canvas.event_generate("<Button-1>", x=px, y=py)
         editor.update()
         assert editor.map_selected == 1
+        editor.project["map_clones"] = [
+            {"source_index": 0, "transform": [340, 2, -150, 0, 0, 0]}]
+        editor.map_selected = 2
+        editor.add_collision_probe()
+        assert "groundprobe 340 -150 2" in editor.script_text.get("1.0", "end")
     finally:
         editor.destroy()
         del editor

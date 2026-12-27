@@ -142,6 +142,11 @@ rotation buttons to edit its transform. These edits use the same Undo history.
 Use **Refresh** after edits made in the main Map Lab window while this view is open.
 The view draws the nearest 260 bounds for responsiveness; it is a placement
 preview of model extents, not the game's textured mesh rendering.
+With a map object selected, **Add collision probe** inserts a `groundprobe`
+command at the script cursor using that object's current X/Z and Y. Run the
+script in the game to log the first downward collision hit at that point.
+This samples one point of the game's collision world; it is not a complete
+collision mesh preview.
 To place several copies of a model, choose it under **Model**, enable **Stamp
 model**, and left-click the map. **Snap 10** also applies to stamped positions.
 Each stamp uses a compatible original instance as its template; the status line
@@ -257,7 +262,15 @@ rebuilt game, reached Mission 1 gameplay, and exited cleanly after the
 Removing Map01 object 91 with the same rebasing also reached Mission 1 gameplay
 and quit normally; see
 `out/native-bridge-run/binding-validation-20261227-021254-c64922c7/game.log`.
-Visual appearance and collision still need in-game review.
+One collision comparison used a safe `bd_s_1020a.Dxm` building clone at
+X 340, Z -150 on Map01. The staged file decoded from 11,471 to 11,472
+instances. In rebuilt Mission 1, `groundprobe 340 -150 0` hit Y 1.00 on the
+unmodified map and Y 23.50 with the clone. This verifies a collision surface
+at that sampled point moves with this model clone. Other models and positions
+still need individual checks; the editor does not rewrite collision meshes.
+Local logs are
+`out/native-bridge-run/binding-validation-20261227-082959-81354259/game.log`
+and `out/native-bridge-run/binding-validation-20261227-083203-4f715c43/game.log`.
 
 ### Instance table boundary
 

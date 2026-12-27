@@ -103,6 +103,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `ammo [on\|off\|refill]` | engine, cheat | magazines kept full, or refilled once |
 | `pos` | engine, mission | player position, view heading, health |
 | `players` | engine, mission | count and list live player objects, positions, and health |
+| `groundprobe <x> <z> [base_y]` | engine, mission | report the first collision height hit by a downward sweep at X/Z |
 | `teleport <x> <y> <z>` | engine, mission, cheat | move the player |
 | `destroy <radius R \| all \| nearest [n] \| R> [max]` | engine, mission, cheat | collapse buildings |
 | `effects <count> [radius] [scale] [per_tick]` | engine, mission, cheat | explosion effects |

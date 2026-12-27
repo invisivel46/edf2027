@@ -830,6 +830,21 @@ void RegisterGameCommands(Registry& r) {
          .flags = kEngine | kMission, .handler = Pos});
   r.Add({.name = "players", .usage = "players", .help = "List live player objects and positions",
          .flags = kEngine | kMission, .handler = Players});
+  r.Add({.name = "groundprobe", .usage = "groundprobe <x> <z> [base_y]",
+         .help = "Sweep downward through game collision and report the first hit height",
+         .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "base_y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+         .flags = kEngine | kMission, .handler = [](Invocation& in) {
+           auto& ctx = *static_cast<ExecContext*>(in.host());
+           GuestCalls g(*ctx.frame->ctx, ctx.frame->base);
+           const float x = float(in.number(0)), z = float(in.number(1));
+           const float base_y = in.has(2) ? float(in.number(2)) : 0.0f;
+           bool hit = false;
+           const float y = GroundY(g, x, base_y, z, &hit);
+           in.Print(Fmt("groundprobe: x=%.2f z=%.2f hit=%s y=%.2f", x, z,
+                        hit ? "yes" : "no", y));
+         }});
   r.Add({.name = "teleport", .usage = "teleport <x> <y> <z>", .help = "Move the player (see 'pos')",
          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},

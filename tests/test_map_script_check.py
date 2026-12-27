@@ -44,6 +44,8 @@ def test_nonfinite_coordinates_and_excessive_wait_are_rejected():
     ("waitclear 0 3601s", "timeout"),
     ("teleport 1 2", "teleport needs"),
     ("teleport nan 0 0", "teleport needs"),
+    ("groundprobe 1", "groundprobe needs"),
+    ("groundprobe 1 nan", "groundprobe needs"),
     ("god maybe", "optional on or off"),
     ("ammo refill extra", "optional on, off, or refill"),
     ("timescale 5", "0.1..4"),
@@ -63,6 +65,7 @@ def test_registered_command_errors_reported(command, message):
 
 def test_valid_mission_and_debug_commands():
     script = ("requiremission M202\nwaitmission 15s 2s\nteleport 100 0 -25\n"
+              "groundprobe 340 -150 0\n"
               "god on; ammo refill\neffects 5 30 1.5 2\nstats all\n"
               "mark wave start\nexec extra.cfg\n")
     assert check_script(script) == []
