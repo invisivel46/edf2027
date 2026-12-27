@@ -63,6 +63,13 @@ The mission field is a retail mission folder id such as `M202` for Mission 1.
 Map Lab scripts include `requiremission M202`: they stop without spawning if
 another mission is running. The game reads the id from the mission files it
 loads. Placements still need coordinates from the target mission.
+Choose **Game files** to point Map Lab at the extracted disc. Its inventory
+shows each mission's map name read from `Mission.bvm`. Set **Mission**, then
+choose **Mission map** to open the matching `.xMap` directly. On the local
+retail extraction, 72 of 73 mission scripts name exactly one map (M202 names
+Map01); M999 names none and needs manual selection. You can switch sources
+while the project has no map or texture edits. Once it has those edits, Map Lab
+keeps them tied to the original map file.
 
 ## Edit map objects
 

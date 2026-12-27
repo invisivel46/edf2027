@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_history import LayoutHistory
+from game_catalog import mission_map
 from map_selection import (ScriptMarker, move_script_marker, move_transforms, rotate_transforms,
                            script_markers, select_rectangle)
 from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
@@ -109,7 +110,8 @@ class MapEditor(tk.Tk):
         self.mission_choice = ttk.Combobox(project_bar, textvariable=self.mission_var, width=8)
         self.mission_choice.pack(side="left")
         ttk.Label(project_bar, text="Mission 1 = M202").pack(side="left", padx=(6, 0))
-        for label, action in (("Game files", self.scan_game), ("Open .xMap", self.open_xmap),
+        for label, action in (("Game files", self.scan_game), ("Mission map", self.open_mission_map),
+                              ("Open .xMap", self.open_xmap),
                               ("Export map", self.export_map), ("Build mod", self.build_mod),
                               ("Mod loader", self.open_mod_loader), ("Fit", self.fit)):
             ttk.Button(map_bar, text=label, command=action).pack(side="left", padx=(0, 6))
@@ -897,7 +899,14 @@ class MapEditor(tk.Tk):
         listing.insert("end", "MAP FILES\n")
         for path in maps:
             listing.insert("end", f"  {path.relative_to(root)}  {path.stat().st_size / 1048576:.1f} MiB\n")
-        listing.insert("end", "\nMISSION FOLDERS\n  " + ", ".join(missions) + "\n")
+        listing.insert("end", "\nMISSION → MAP\n")
+        for mission in missions:
+            try:
+                path = mission_map(root, mission)
+                label = path.parent.name
+            except (OSError, ValueError):
+                label = "unknown"
+            listing.insert("end", f"  {mission}  {label}\n")
         listing.configure(state="disabled")
         file_actions = ttk.Frame(window)
         file_actions.pack(anchor="w", padx=12, pady=(0, 12))
@@ -1274,7 +1283,9 @@ class MapEditor(tk.Tk):
         models = instance_models(data)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         expected = self.project.get("map_sha256")
-        if expected and expected != digest:
+        has_map_edits = any(self.project.get(name) for name in
+                            ("map_changes", "map_clones", "map_removed", "texture_overrides"))
+        if expected and expected != digest and has_map_edits:
             raise ValueError("This project was made for a different source .xMap file")
         if any(int(index) >= len(found) for index in self.project.get("map_changes", {})):
             raise ValueError("This project refers to objects outside the selected .xMap")
@@ -1523,6 +1534,20 @@ class MapEditor(tk.Tk):
             self._attach_xmap(Path(chosen))
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open map", str(error))
+
+    def open_mission_map(self) -> None:
+        if self.game_root is None:
+            messagebox.showinfo("Mission map", "Choose the extracted game folder through Game files first.")
+            return
+        mission = self.mission_var.get().strip()
+        try:
+            if any(Path(edit["source_path"]).parent.name != mission
+                   for edit in self.project.get("bvm_edits", {}).values()):
+                raise ValueError("This project has BVM edits for another mission; save them in that project first")
+            source = mission_map(self.game_root, mission)
+            self._attach_xmap(source)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot open mission map", str(error))
 
     def export_map(self) -> None:
         if not self.map_source:
