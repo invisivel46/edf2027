@@ -30,7 +30,8 @@ should work too.
 - **In-game console:** spawn hundreds of enemies, collapse buildings, run
   scripts ([docs/console.md](docs/console.md)).
 - **Map Lab prototype:** place timed enemy waves, preview city model footprints,
-  move, duplicate and remove map objects, inspect retail debug scripts, and
+  move, duplicate and remove map objects, replace map DDS textures,
+  inspect retail debug scripts, and
   load multiple asset replacement mods. Includes a
   [City Ambush demo](docs/city-demo.md) and an in-game menu
   ([docs/map-modding.md](docs/map-modding.md)).

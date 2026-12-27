@@ -32,6 +32,20 @@ class ModelProfile:
     outline: tuple[tuple[float, float], ...]
 
 
+@dataclass(frozen=True)
+class TextureInfo:
+    name: str
+    size: int
+    header: bytes
+
+
+@dataclass(frozen=True)
+class ResourceCatalog:
+    source_sha256: str
+    models: dict[str, ModelProfile]
+    textures: dict[str, TextureInfo]
+
+
 def _hull(points: set[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
     """Convex hull of a small set of extreme X/Z mesh points."""
     ordered = sorted(points)
@@ -166,6 +180,16 @@ def model_bounds(data: bytes) -> dict[str, tuple[float, float, float, float, flo
     return {name: profile.bounds for name, profile in model_profiles(data).items()}
 
 
+def dds_header(data: bytes) -> bytes:
+    """Return the complete DDS header, including an optional DX10 extension."""
+    if len(data) < 128 or data[:4] != b"DDS " or _u32(data, 4) != 124 or _u32(data, 76) != 32:
+        raise ValueError("invalid DDS header")
+    size = 148 if data[84:88] == b"DX10" else 128
+    if len(data) < size:
+        raise ValueError("truncated DDS header")
+    return data[:size]
+
+
 def footprint_corners(bounds: tuple[float, ...], transform: tuple[float, ...]) -> tuple[tuple[float, float], ...]:
     """Project a model's local X/Z bounds through an XMAP yaw in degrees."""
     x, _, z, _, yaw, _ = transform
@@ -210,30 +234,48 @@ def point_in_profile(profile: ModelProfile, transform: tuple[float, ...], x: flo
                for i in range(len(hull)))
 
 
-def load_map_model_profiles(source: Path, cache_dir: Path | None = None) -> dict[str, ModelProfile]:
-    """Decode an extracted .xRes once, then reuse a small geometry-only cache."""
+def load_map_resource_catalog(source: Path, cache_dir: Path | None = None) -> ResourceCatalog:
+    """Cache model outlines and DDS metadata without storing game asset payloads."""
     source = Path(source)
     if cache_dir is None:
         cache_dir = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "EDF2027" / "map-cache"
     compressed = source.read_bytes()
-    cache = cache_dir / (hashlib.sha256(compressed).hexdigest() + ".json")
+    digest = hashlib.sha256(compressed).hexdigest()
+    cache = cache_dir / (digest + ".json")
     if cache.is_file():
         try:
             stored = json.loads(cache.read_text(encoding="utf-8"))
-            if stored.get("format") == "edf2027-dxm-profiles-v2":
-                return {name: ModelProfile(tuple(item["bounds"]),
-                                           tuple(tuple(point) for point in item["outline"]))
-                        for name, item in stored["models"].items()}
+            if stored.get("format") == "edf2027-map-resources-v3":
+                models = {name: ModelProfile(tuple(item["bounds"]),
+                                             tuple(tuple(point) for point in item["outline"]))
+                          for name, item in stored["models"].items()}
+                textures = {name: TextureInfo(item["name"], item["size"], bytes.fromhex(item["header"]))
+                            for name, item in stored["textures"].items()}
+                return ResourceCatalog(digest, models, textures)
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    profiles = model_profiles(decode(compressed))
+    data = decode(compressed)
+    profiles = model_profiles(data)
+    textures = {}
+    for entry in dxb_entries(data):
+        if entry.kind.casefold() != "texture" or not entry.name.casefold().endswith(".dds"):
+            continue
+        member = data[entry.offset:entry.offset + entry.size]
+        textures[entry.name.casefold()] = TextureInfo(entry.name, entry.size, dds_header(member))
     cache_dir.mkdir(parents=True, exist_ok=True)
     temporary = cache.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"format": "edf2027-dxm-profiles-v2",
+    temporary.write_text(json.dumps({"format": "edf2027-map-resources-v3",
                                      "models": {name: {"bounds": item.bounds, "outline": item.outline}
-                                                for name, item in profiles.items()}}), encoding="utf-8")
+                                                for name, item in profiles.items()},
+                                     "textures": {name: {"name": item.name, "size": item.size,
+                                                         "header": item.header.hex()}
+                                                  for name, item in textures.items()}}), encoding="utf-8")
     temporary.replace(cache)
-    return profiles
+    return ResourceCatalog(digest, profiles, textures)
+
+
+def load_map_model_profiles(source: Path, cache_dir: Path | None = None) -> dict[str, ModelProfile]:
+    return load_map_resource_catalog(source, cache_dir).models
 
 
 def load_map_model_bounds(source: Path, cache_dir: Path | None = None) -> dict[str, tuple[float, ...]]:

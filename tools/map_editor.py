@@ -14,7 +14,9 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
 from map_history import LayoutHistory
 from map_selection import move_transforms, script_objects, script_zones, select_rectangle
-from dxm import ModelProfile, load_map_model_profiles, point_in_profile, profile_footprint
+from dxm import (ModelProfile, TextureInfo, dds_header, load_map_resource_catalog,
+                 point_in_profile, profile_footprint)
+from xres import extract_texture
 from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
 
 
@@ -36,9 +38,11 @@ class MapEditor(tk.Tk):
         self.map_models: list[str] = []
         self.safe_templates: dict[str, int] = {}
         self.map_profiles: dict[str, ModelProfile] = {}
-        self._bounds_queue: queue.Queue = queue.Queue()
-        self._bounds_request = 0
-        self._bounds_loading = False
+        self.map_textures: dict[str, TextureInfo] = {}
+        self.resource_digest = ""
+        self._resource_queue: queue.Queue = queue.Queue()
+        self._resource_request = 0
+        self._resource_loading = False
         self.map_selected: int | None = None
         self.map_selection: set[int] = set()
         self.box_start: tuple[int, int] | None = None
@@ -50,6 +54,7 @@ class MapEditor(tk.Tk):
         self.pan_last: tuple[int, int] | None = None
         self.drag_before: dict | None = None
         self.history = LayoutHistory()
+        self._build_busy = False
         self.scale = 0.6  # canvas pixels per game unit
         self.origin = (450.0, 330.0)
         self.name_var = tk.StringVar(value=self.project["name"])
@@ -167,6 +172,7 @@ class MapEditor(tk.Tk):
         model_actions.pack(fill="x", pady=(4, 0))
         ttk.Button(model_actions, text="Find next", command=self.find_model).pack(side="left")
         ttk.Button(model_actions, text="Revert moves", command=self.revert_map_moves).pack(side="left", padx=(5, 0))
+        ttk.Button(model_actions, text="Textures…", command=self.open_textures).pack(side="left", padx=(5, 0))
         fields = ttk.Frame(side)
         fields.pack(fill="x", pady=10)
         for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
@@ -209,7 +215,8 @@ class MapEditor(tk.Tk):
         return deepcopy({"spawns": self.project["spawns"],
                          "map_changes": self.project.get("map_changes", {}),
                          "map_clones": self.project.get("map_clones", []),
-                         "map_removed": self.project.get("map_removed", [])})
+                         "map_removed": self.project.get("map_removed", []),
+                         "texture_overrides": self.project.get("texture_overrides", {})})
 
     def _record_layout(self, before: dict) -> None:
         self.history.record(before, self._layout_snapshot())
@@ -219,6 +226,7 @@ class MapEditor(tk.Tk):
         self.project["map_changes"] = snapshot["map_changes"]
         self.project["map_clones"] = snapshot["map_clones"]
         self.project["map_removed"] = snapshot["map_removed"]
+        self.project["texture_overrides"] = snapshot["texture_overrides"]
         self.selected = self.map_selected = None
         self.map_selection.clear()
         self.refresh_tree()
@@ -654,6 +662,12 @@ class MapEditor(tk.Tk):
         self.map_selection.clear()
         self.map_instances = []
         self.map_models = []
+        self.safe_templates = {}
+        self.map_profiles = {}
+        self.map_textures = {}
+        self.resource_digest = ""
+        self._resource_request += 1
+        self._resource_loading = False
         self.model_var.set("")
         self.model_choice.configure(values=())
         self.mode_var.set("Scenario")
@@ -676,6 +690,12 @@ class MapEditor(tk.Tk):
         self.map_selection.clear()
         self.map_instances = []
         self.map_models = []
+        self.safe_templates = {}
+        self.map_profiles = {}
+        self.map_textures = {}
+        self.resource_digest = ""
+        self._resource_request += 1
+        self._resource_loading = False
         self.model_var.set("")
         self.model_choice.configure(values=())
         self.mode_var.set("Scenario")
@@ -972,6 +992,8 @@ class MapEditor(tk.Tk):
             if instance.extra == 0xFFFFFFFF:
                 self.safe_templates.setdefault(models[index].casefold(), index)
         self.map_profiles = {}
+        self.map_textures = {}
+        self.resource_digest = ""
         self.model_choice.configure(values=sorted(set(models), key=str.casefold))
         self.model_var.set("")
         self.map_selected = None
@@ -982,44 +1004,171 @@ class MapEditor(tk.Tk):
         self.mode_var.set("Map objects")
         self.fit()
         self.status_var.set(f"Loaded {len(found)} map objects from {source.name}")
-        self._start_bounds_load(source)
+        self._start_resource_load(source)
 
-    def _start_bounds_load(self, source: Path) -> None:
-        self._bounds_request += 1
-        request = self._bounds_request
+    def _start_resource_load(self, source: Path) -> None:
+        self._resource_request += 1
+        request = self._resource_request
         companion = source.with_suffix(".xRes")
         if not companion.is_file():
-            self._bounds_loading = False
+            self._resource_loading = False
             self.status_var.set("Map objects loaded. Open the extracted .xMap beside its .xRes for model footprints.")
             return
-        self._bounds_loading = True
-        self.status_var.set("Reading model footprints from .xRes in the background…")
+        self._resource_loading = True
+        self.status_var.set("Reading models and textures from .xRes in the background…")
 
         def worker() -> None:
             try:
-                result = load_map_model_profiles(companion)
-                self._bounds_queue.put((request, result, None))
+                result = load_map_resource_catalog(companion)
+                self._resource_queue.put((request, result, None))
             except (OSError, ValueError) as error:
-                self._bounds_queue.put((request, None, str(error)))
+                self._resource_queue.put((request, None, str(error)))
 
         threading.Thread(target=worker, daemon=True).start()
-        self.after(150, self._poll_bounds)
+        self.after(150, self._poll_resources)
 
-    def _poll_bounds(self) -> None:
-        while not self._bounds_queue.empty():
-            request, bounds, error = self._bounds_queue.get_nowait()
-            if request != self._bounds_request:
+    def _poll_resources(self) -> None:
+        while not self._resource_queue.empty():
+            request, catalog, error = self._resource_queue.get_nowait()
+            if request != self._resource_request:
                 continue
-            self._bounds_loading = False
+            self._resource_loading = False
             if error:
-                self.status_var.set(f"Model footprints unavailable: {error}")
+                self.status_var.set(f"Map resources unavailable: {error}")
             else:
-                self.map_profiles = bounds
-                found = len({model.casefold() for model in self.map_models} & bounds.keys())
-                self.status_var.set(f"Loaded model footprints for {found} map models.")
+                self.map_profiles = catalog.models
+                self.map_textures = catalog.textures
+                self.resource_digest = catalog.source_sha256
+                found = len({model.casefold() for model in self.map_models} & catalog.models.keys())
+                if self.project.get("texture_overrides") and self.project.get("res_sha256") != catalog.source_sha256:
+                    self.status_var.set("The companion .xRes differs from this project's texture source.")
+                else:
+                    self.status_var.set(f"Loaded {found} map model outlines and {len(catalog.textures)} textures.")
                 self.draw()
-        if self._bounds_loading:
-            self.after(150, self._poll_bounds)
+        if self._resource_loading:
+            self.after(150, self._poll_resources)
+
+    def open_textures(self) -> None:
+        if not self.map_source:
+            messagebox.showinfo("Open a map", "Open an extracted .xMap first.", parent=self)
+            return
+        if not self.map_textures:
+            messagebox.showinfo("Textures loading", "Wait for the companion .xRes catalog to load.", parent=self)
+            return
+        window = tk.Toplevel(self)
+        window.title("Map Lab textures")
+        window.geometry("620x540")
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Map textures", font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="Replace a DDS with the same header and byte size; * marks a replacement.",
+                  wraplength=590).pack(anchor="w", pady=(4, 10))
+        filter_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=filter_var).pack(fill="x", pady=(0, 8))
+        listing = ttk.Frame(frame)
+        listing.pack(fill="both", expand=True)
+        names = tk.Listbox(listing, bg="#172632", fg="#e4f1f2", selectbackground="#177f91")
+        scrollbar = ttk.Scrollbar(listing, orient="vertical", command=names.yview)
+        names.configure(yscrollcommand=scrollbar.set)
+        names.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        detail_var = tk.StringVar()
+        ttk.Label(frame, textvariable=detail_var, wraplength=590).pack(anchor="w", pady=(8, 0))
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(10, 0))
+        visible: list[str] = []
+
+        def selected_name() -> str | None:
+            selection = names.curselection()
+            return visible[selection[0]] if selection else None
+
+        def show_detail(_event=None) -> None:
+            name = selected_name()
+            if name is None:
+                detail_var.set("")
+                return
+            info = self.map_textures[name.casefold()]
+            replacement = self.project.get("texture_overrides", {}).get(info.name)
+            detail_var.set(f"{info.size:,} bytes  |  " + (replacement or "Original texture"))
+
+        def refresh(keep: str | None = None) -> None:
+            selected = keep or selected_name()
+            visible[:] = [info.name for info in sorted(self.map_textures.values(), key=lambda item: item.name.casefold())
+                          if filter_var.get().casefold() in info.name.casefold()]
+            names.delete(0, "end")
+            overrides = self.project.get("texture_overrides", {})
+            for name in visible:
+                names.insert("end", ("* " if name in overrides else "  ") + name)
+            if visible:
+                index = visible.index(selected) if selected in visible else 0
+                names.selection_set(index)
+                names.see(index)
+            show_detail()
+
+        def replace() -> None:
+            name = selected_name()
+            if name is None:
+                return
+            chosen = filedialog.askopenfilename(title=f"Choose replacement for {name}",
+                                                filetypes=[("DDS texture", "*.dds"), ("All files", "*")],
+                                                parent=window)
+            if not chosen:
+                return
+            try:
+                info = self.map_textures[name.casefold()]
+                replacement = Path(chosen).read_bytes()
+                if len(replacement) != info.size or dds_header(replacement) != info.header:
+                    raise ValueError("Replacement needs the original DDS header and byte size")
+                if self.project.get("texture_overrides") and self.project.get("res_sha256") != self.resource_digest:
+                    raise ValueError("This project belongs to a different .xRes source")
+                before = self._layout_snapshot()
+                self.project.setdefault("texture_overrides", {})[name] = str(Path(chosen).resolve())
+                self.project["res_sha256"] = self.resource_digest
+                self._record_layout(before)
+            except (OSError, ValueError) as error:
+                messagebox.showerror("Cannot replace texture", str(error), parent=window)
+                return
+            refresh(name)
+            self.status_var.set(f"Queued texture replacement: {name}")
+
+        def remove() -> None:
+            name = selected_name()
+            if name is None or name not in self.project.get("texture_overrides", {}):
+                return
+            before = self._layout_snapshot()
+            del self.project["texture_overrides"][name]
+            self._record_layout(before)
+            refresh(name)
+            self.status_var.set(f"Removed texture replacement: {name}")
+
+        def extract() -> None:
+            name = selected_name()
+            if name is None:
+                return
+            chosen = filedialog.asksaveasfilename(title=f"Export original {name}", initialfile=name,
+                                                  defaultextension=".dds", parent=window,
+                                                  filetypes=[("DDS texture", "*.dds")])
+            if not chosen:
+                return
+            source = self.map_source.with_suffix(".xRes")
+            self.status_var.set(f"Extracting {name} from .xRes…")
+
+            def worker() -> None:
+                try:
+                    extract_texture(source, name, Path(chosen))
+                    self.after(0, lambda: self.status_var.set(f"Exported original texture to {chosen}"))
+                except (OSError, ValueError) as error:
+                    self.after(0, lambda error=error: messagebox.showerror("Cannot export texture", str(error),
+                                                                           parent=self))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        ttk.Button(actions, text="Export original DDS", command=extract).pack(side="left")
+        ttk.Button(actions, text="Use replacement DDS", command=replace).pack(side="left", padx=(7, 0))
+        ttk.Button(actions, text="Remove replacement", command=remove).pack(side="left", padx=(7, 0))
+        names.bind("<<ListboxSelect>>", show_detail)
+        filter_var.trace_add("write", lambda *_: refresh())
+        refresh()
 
     def open_xmap(self) -> None:
         chosen = filedialog.askopenfilename(title="Choose an extracted .xMap file",
@@ -1056,6 +1205,8 @@ class MapEditor(tk.Tk):
         self.status_var.set(f"Exported {len(changes)} moves, {len(clones)} new and {len(removed)} removed objects to {chosen}")
 
     def build_mod(self) -> None:
+        if self._build_busy:
+            return
         self._sync_project()
         parent = filedialog.askdirectory(title="Choose parent folder for the new mod")
         if not parent:
@@ -1066,12 +1217,28 @@ class MapEditor(tk.Tk):
                                         initialvalue=default_id, parent=self)
         if not mod_id:
             return
-        try:
-            output = build_project_mod(self.project, Path(parent) / mod_id, mod_id, self.map_source)
-        except (OSError, ValueError) as error:
-            messagebox.showerror("Cannot build mod", str(error)); return
-        self.status_var.set(f"Built mod pack: {output}")
-        messagebox.showinfo("Mod built", f"Created {output}\nUse tools/mods.py to stage or launch it.")
+        project, source = deepcopy(self.project), self.map_source
+        self._build_busy = True
+        self.status_var.set("Building mod pack and applying map resource edits…")
+
+        def worker() -> None:
+            try:
+                output = build_project_mod(project, Path(parent) / mod_id, mod_id, source)
+                self.after(0, lambda: finish(output, None))
+            except (OSError, ValueError) as error:
+                self.after(0, lambda error=error: finish(None, str(error)))
+
+        def finish(output: Path | None, error: str | None) -> None:
+            self._build_busy = False
+            if error:
+                self.status_var.set(f"Mod build failed: {error}")
+                messagebox.showerror("Cannot build mod", error, parent=self)
+            else:
+                self.status_var.set(f"Built mod pack: {output}")
+                messagebox.showinfo("Mod built", f"Created {output}\nUse tools/mods.py to stage or launch it.",
+                                    parent=self)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def open_mod_loader(self) -> None:
         from mod_loader_ui import ModLoader

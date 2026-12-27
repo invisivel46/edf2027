@@ -12,6 +12,7 @@ import sys
 
 from game_launch import launch_game
 from xmap import export_patch
+from xres import export_texture_overrides
 
 SPAWN_TYPES = (
     "ant", "ant015", "redant", "queen", "spider", "spiderlord",
@@ -76,12 +77,31 @@ def validate_project(data: dict) -> dict:
         raise ValueError("Map removals must be nonnegative object indices")
     if len(set(removed)) != len(removed):
         raise ValueError("Map removal indices must be unique")
-    if changes or clones or removed:
+    textures = data.get("texture_overrides", {})
+    if not isinstance(textures, dict) or len(textures) > 500:
+        raise ValueError("Texture overrides must be a name-to-file object with at most 500 entries")
+    texture_names = set()
+    for name, path in textures.items():
+        if not isinstance(name, str) or not name.lower().endswith(".dds") or \
+                any(char in name for char in "/\\:\0") or name in (".", "..") or len(name) > 255:
+            raise ValueError("Texture names must be single .dds filenames")
+        if name.casefold() in texture_names:
+            raise ValueError("Duplicate texture name ignoring case")
+        texture_names.add(name.casefold())
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError(f"Texture {name} needs a replacement DDS file path")
+    if changes or clones or removed or textures:
         digest = data.get("map_sha256")
         if not isinstance(digest, str) or len(digest) != 64 or any(
             char not in "0123456789abcdef" for char in digest
         ):
             raise ValueError("Map edits need the source map SHA-256")
+    if textures:
+        digest = data.get("res_sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(
+            char not in "0123456789abcdef" for char in digest
+        ):
+            raise ValueError("Texture edits need the source .xRes SHA-256")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
         raise ValueError("Map source path must be text")
@@ -133,7 +153,8 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
     changes = project.get("map_changes", {})
     clones = project.get("map_clones", [])
     removed = set(project.get("map_removed", []))
-    if changes or clones or removed:
+    textures = project.get("texture_overrides", {})
+    if changes or clones or removed or textures:
         if map_source is None or not map_source.is_file():
             raise ValueError("open the original .xMap before building this mod")
         digest = hashlib.sha256(map_source.read_bytes()).hexdigest()
@@ -153,6 +174,14 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
                      {int(key): tuple(value) for key, value in changes.items()},
                      [(clone["source_index"], tuple(clone["transform"])) for clone in clones],
                      removed)
+    if textures:
+        source_res = map_source.with_suffix(".xRes")
+        if not source_res.is_file():
+            raise ValueError("the companion .xRes is needed for texture overrides")
+        destination = output / "assets" / Path(*asset.parts).with_suffix(".xRes")
+        export_texture_overrides(source_res, destination,
+                                 {name: Path(path) for name, path in textures.items()},
+                                 project["res_sha256"])
     if project["spawns"] or project.get("script", "").strip():
         script = output / "scripts" / "mission.cfg"
         script.parent.mkdir(parents=True, exist_ok=True)

@@ -52,8 +52,8 @@ footprint is a compact convex outline derived from the model's vertex positions.
 It helps select irregular models and judge their placement, but does not show
 holes, textures, or the exact rendered silhouette. Use **Model footprints** to
 toggle the view. The first load may take a while; later loads reuse a small
-geometry cache under
-`%LOCALAPPDATA%\EDF2027\map-cache`. No game meshes or textures are stored in
+geometry and texture metadata cache under
+`%LOCALAPPDATA%\EDF2027\map-cache`. No game meshes or texture pixels are stored in
 that cache. Without the companion `.xRes`, the editor still shows instance dots.
 Selecting a dot or footprint shows its `.Dxm` model name. Choose a name in
 **Model** to highlight matching objects, and use **Find next** to cycle through
@@ -89,8 +89,21 @@ the changed map under `assets/`, the scenario under `scripts/mission.cfg`, and
 a `mod.json` manifest. Place the new folder under your mods folder to use it
 with `tools/mods.py`.
 
-This is an instance editor. It does not yet edit mesh geometry,
-textures, collision meshes, arbitrary object types, or the mission bytecode.
+### Replace map textures
+
+After Map Lab loads the companion `.xRes`, choose **Textures…** in the inspector.
+Search the texture names, select one, and use **Export original DDS** to get a
+template in a new local file. Edit its pixels in a DDS editor while keeping its
+header, compression format, dimensions, mip levels, and total byte size. Use
+**Use replacement DDS** to add it to the project; an asterisk marks queued
+replacements. **Remove replacement** clears one. **Undo** and **Redo** also
+restore texture choices. **Build mod** writes a patched `MapXX.xRes` under the
+mod's `assets/MapXX/` folder alongside any edited `.xMap` and mission script.
+The original `.xRes` remains intact. Building an archive can take a while and
+the literal SGSL output is larger than the retail compressed file.
+
+Map Lab replaces texture payloads but does not paint them. It does not yet edit
+mesh geometry, collision meshes, arbitrary object types, or mission bytecode.
 Addition and removal support source objects with `extra == 0xffffffff`; other instances have linked
 metadata that has not been decoded. Map object
 record fields are inferred from the retail files. The exported file passes
@@ -131,9 +144,9 @@ python tools/map_mod.py stage "E:/path/to/extracted" mod "E:/edf2027-stage-001"
 edf2027.exe --game_data_root="E:/edf2027-stage-001"
 ```
 
-`default.xex` cannot be overridden. `.xRes`, `.bvm` and `.xPath` remain opaque;
-overrides for those files must be complete replacements made by a format-aware
-tool.
+`default.xex` cannot be overridden. Map Lab can make same-layout DDS replacements
+inside a map `.xRes`; its model members remain read-only. `.bvm` and `.xPath`
+remain opaque and need complete replacements made by a format-aware tool.
 
 The `launch` subcommand stages and starts the game in one step:
 
