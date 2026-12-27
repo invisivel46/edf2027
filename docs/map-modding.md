@@ -15,10 +15,10 @@ commands and insert an editable example at the script cursor. Position and wave
 examples use the inspector's X/Y/Z, type, and count fields. The palette shows
 each command's syntax and purpose; the full command reference is in
 [console.md](console.md).
-Use **Check** to find malformed `spawn`, `place`, `waitnear`, and `wait` commands
-in the extra script. Double-click an issue to jump to its source line. The check
-reports these map commands; other console commands are validated by the game
-when they run.
+Use **Check** to find malformed wave, placement, mission guard, timing, player,
+and common debug commands in the extra script. Double-click an issue to jump
+to its source line. Unknown and custom console commands are validated by the
+game when they run.
 **Wave timeline** shows the scenario placement list by time. Drag a wave marker
 to retime it, choose a 60- to 3600-second range, and change the time zoom or
 one-second snap. The compiler reorders timed waves by their new delays; Map Lab

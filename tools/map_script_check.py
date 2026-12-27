@@ -85,13 +85,13 @@ def _tokens(command: str) -> list[str]:
     return words
 
 
-def _duration(value: str) -> bool:
+def _duration(value: str, maximum_ticks: float = 216000) -> bool:
     match = re.fullmatch(r"(.+?)(ms|s|t)?", value.casefold())
     if not match:
         return False
     raw, unit = match.groups()
     scale = 0.06 if unit == "ms" else 60 if unit == "s" else 1
-    return _number(raw, 0, 1e12 / scale) and float(raw[:-1] if raw.endswith("f") else raw) * scale <= 216000
+    return _number(raw, 0, maximum_ticks / scale)
 
 
 def _check(words: list[str]) -> str | None:
@@ -130,6 +130,53 @@ def _check(words: list[str]) -> str | None:
     elif name == "wait":
         if len(args) != 1 or not _duration(args[0]):
             return "wait needs one duration of at most 3600 seconds"
+    elif name == "waitmission":
+        if len(args) > 2 or not all(_duration(value, 1e12) for value in args):
+            return "waitmission takes optional timeout and settle durations"
+    elif name == "requiremission":
+        if len(args) != 1 or not re.fullmatch(r"M(?!000)[0-9]{3}", args[0], re.IGNORECASE):
+            return "requiremission needs one retail M### mission ID"
+    elif name == "teleport":
+        if len(args) != 3 or not all(_number(value, -100000, 100000) for value in args):
+            return "teleport needs x y z within +/-100000"
+    elif name == "god":
+        if len(args) > 1 or (args and args[0].casefold() not in
+                             ("on", "off", "1", "0", "true", "false", "yes", "no")):
+            return "god takes optional on or off"
+    elif name == "ammo":
+        if len(args) > 1 or (args and args[0].casefold() not in
+                             ("on", "off", "refill", "1", "0", "true", "false", "yes", "no")):
+            return "ammo takes optional on, off, or refill"
+    elif name == "timescale":
+        if len(args) > 1 or (args and not _number(args[0], 0.1, 4)):
+            return "timescale must be 0.1..4"
+    elif name == "effects":
+        if not 1 <= len(args) <= 4 or not re.fullmatch(r"\+?[0-9]+", args[0]) or not 1 <= int(args[0]) <= 5000:
+            return "effects needs a count from 1 to 5000"
+        if len(args) >= 2 and not _number(args[1], 0, 1000):
+            return "effects radius must be 0..1000"
+        if len(args) >= 3 and not _number(args[2], 0.1, 20):
+            return "effects scale must be 0.1..20"
+        if len(args) == 4 and (not re.fullmatch(r"\+?[0-9]+", args[3]) or not 1 <= int(args[3]) <= 5000):
+            return "effects per_tick must be 1..5000"
+    elif name == "stats":
+        if len(args) > 1 or (args and args[0].casefold() != "all"):
+            return "stats takes optional all"
+    elif name in ("pos", "players", "mission"):
+        if args:
+            return f"{name} takes no arguments"
+    elif name == "mark":
+        if not args:
+            return "mark needs a label"
+    elif name == "modbegin":
+        if len(args) != 1:
+            return "modbegin needs one mod ID"
+    elif name == "exec":
+        if len(args) != 1:
+            return "exec needs one script file path"
+    elif name == "help":
+        if len(args) > 1:
+            return "help takes at most one command name"
     return None
 
 
