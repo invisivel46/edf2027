@@ -11,13 +11,15 @@ keyboard, the mouse nor the pad reach the game. Resume with the Resume button,
 Esc, F1, B or Start.
 
 - Sections: Display, Graphics, Performance, Controls (with the key-binding
-  table), Audio and Advanced.
+  table), Audio, Advanced, and Map Lab.
 - Most settings apply immediately. The ones the game reads at startup carry a
   **RESTART** badge, and the bottom bar offers *Restart now*.
 - Display-mode and window-size changes revert after 10 seconds unless you keep
   them.
-- Graphics has Performance, Balanced, Quality and Ultra presets. Every section
-  can be reset to its defaults.
+- Graphics has Performance, Balanced, Quality and Ultra presets. Settings
+  sections can be reset to their defaults.
+- Map Lab lists staged mod packs, runs a scenario script after boot, and offers
+  quick enemy waves during a mission. See [City Ambush](city-demo.md).
 - Settings are saved when you resume.
 - With a controller, LB and RB switch sections, A selects and B goes back.
 

@@ -31,6 +31,8 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$" AND NOT EDF2
 endif()
 
 option(EDF2027_NATIVE_GRAPHICS_ONLY "Build native graphics tools without ReXGlue or Xenos" OFF)
+option(EDF2027_USE_TRACKED_CODEGEN
+    "Compile checked-in guest sources without running the private codegen fork (host-only changes)" OFF)
 add_subdirectory(src/native_graphics)
 if(EDF2027_NATIVE_GRAPHICS_ONLY)
     return()
@@ -40,7 +42,27 @@ if(NOT WIN32)
     message(FATAL_ERROR "The native game renderer currently requires Windows/D3D12. Native analysis tools remain available with EDF2027_NATIVE_GRAPHICS_ONLY=ON.")
 endif()
 
+if(EDF2027_USE_TRACKED_CODEGEN)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/sources.cmake" OR
+       NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp")
+        message(FATAL_ERROR "Tracked codegen files are missing; regenerate them with the pinned fork first")
+    endif()
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env GIT_CONFIG_COUNT=0
+        git -C "${CMAKE_CURRENT_SOURCE_DIR}" status --porcelain
+        --untracked-files=all -- generated/default edf2017_manifest.toml edf2017_codegen_fork.toml
+        OUTPUT_VARIABLE _edf_tracked_status OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _edf_tracked_rc ERROR_VARIABLE _edf_tracked_error)
+    if(NOT _edf_tracked_rc EQUAL 0 OR _edf_tracked_status)
+        message(FATAL_ERROR "Tracked guest output or codegen inputs differ from the checkout; "
+            "use the pinned fork to regenerate before building (${_edf_tracked_status} ${_edf_tracked_error})")
+    endif()
+    message(STATUS "Codegen: compiling clean checked-in guest sources (host-only build)")
+endif()
+
 include(generated/rexglue.cmake)
+if(EDF2027_USE_TRACKED_CODEGEN AND NOT EDF2027_TRACKED_CODEGEN_TARGET_READY)
+    message(FATAL_ERROR "Tracked-codegen target is unavailable; generated/rexglue.cmake may have been regenerated")
+endif()
 
 # Guest codegen: the local ReXGlue codegen fork (docs/codegen-fork.md). The game keeps
 # linking the prebuilt SDK runtime; only the codegen tool differs. When
@@ -60,7 +82,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/edf2017_codegen_fork.toml" _edf_fork_toml
 string(REGEX MATCH "\n(edf_ipa_locals|edf_ipa_fast_abi|edf_ipa_abi_boundary|edf_ipa_vtables|edf_ipa_audit)[ \t]*=[ \t]*true" _edf_fork_needed "\n${_edf_fork_toml}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/edf2017_codegen_fork.toml")
-if(_edf_fork_needed OR EDF_REXGLUE_CODEGEN_EXE)
+if(NOT EDF2027_USE_TRACKED_CODEGEN AND (_edf_fork_needed OR EDF_REXGLUE_CODEGEN_EXE))
     if(NOT EDF_REXGLUE_CODEGEN_EXE OR NOT EXISTS "${EDF_REXGLUE_CODEGEN_EXE}")
         message(FATAL_ERROR
             "edf2017_codegen_fork.toml enables codegen-fork options, but the fork's rexglue.exe "
@@ -92,6 +114,18 @@ if(_edf_fork_needed OR EDF_REXGLUE_CODEGEN_EXE)
 endif()
 
 # Sources
+if(BUILD_TESTING)
+    add_executable(edf_net_pad_logic_tests tests/net_pad_logic_tests.cpp)
+    target_include_directories(edf_net_pad_logic_tests PRIVATE src)
+    add_test(NAME edf_net_pad_logic_tests COMMAND edf_net_pad_logic_tests)
+    if(WIN32)
+        add_executable(edf_net_pad_receiver_smoke tests/net_pad_receiver_smoke.cpp src/net_pad.cpp)
+        target_include_directories(edf_net_pad_receiver_smoke PRIVATE src)
+        target_link_libraries(edf_net_pad_receiver_smoke PRIVATE rex::runtime ws2_32)
+        add_test(NAME edf_net_pad_receiver_smoke COMMAND edf_net_pad_receiver_smoke)
+    endif()
+endif()
+
 set(EDF2027_SOURCES
     src/main.cpp
     src/input_hooks.cpp
@@ -110,6 +144,7 @@ set(EDF2027_SOURCES
 )
 
 if(WIN32)
+    list(APPEND EDF2027_SOURCES src/net_pad.cpp)
     add_library(edf_native_sdk_ui STATIC src/native_graphics/native_immediate_drawer.cpp src/native_graphics/native_backend_immediate_drawer.cpp)
     target_link_libraries(edf_native_sdk_ui PUBLIC edf_native_d3d11 rex::runtime)
     add_executable(edf2027 WIN32 ${EDF2027_SOURCES})
@@ -149,6 +184,7 @@ if(WIN32)
     target_sources(edf2027 PRIVATE ${_edf_menu_fonts})
     target_link_libraries(edf2027 PRIVATE comctl32)
     target_link_libraries(edf2027 PRIVATE gdi32)
+    target_link_libraries(edf2027 PRIVATE ws2_32)
     target_link_libraries(edf2027 PRIVATE edf_native_d3d11)
     target_link_libraries(edf2027 PRIVATE edf_native_d3d12)
     target_link_libraries(edf2027 PRIVATE edf_native_sdk_ui)

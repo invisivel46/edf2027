@@ -22,6 +22,15 @@ CMakeFiles/
 # Copyrighted game data (never commit)
 *.iso
 *.xex
+*.xMap
+*.xRes
+*.xPath
+*.bvm
+*.Sgo
+*.Dxm
+/mod/assets/
+/mods/**/assets/
+/stage/
 /game/
 /game_data/
 /work/

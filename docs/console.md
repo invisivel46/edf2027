@@ -77,6 +77,9 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `exec <file>` | run a script (see Scripts) |
 | `wait <duration>` | pause this script |
 | `waitmission [timeout] [settle]` | pause this script until a mission is running, then `settle` more (default 2 s) |
+| `mission` | show the last loaded retail mission folder id, such as `M202` |
+| `requiremission M###` | stop the rest of this script if another mission is loaded |
+| `waitnear <x> <z> <radius> [timeout]` | pause a script until player 1 enters an X/Z area; timeout 0 waits indefinitely |
 | `at <time> <command...>` | run a command at a time on the scripted-pad game clock |
 | `alias [name] [line...]` | list aliases, show one, or define one |
 | `unalias <name>` | remove an alias |
@@ -93,10 +96,12 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | command | flags | |
 |---|---|---|
 | `spawn <type\|list> [count] [distance \| x y z]` | engine, cheat | create enemies (below) |
+| `place <asset> <x> <y> <z> [yaw]` | engine, mission, cheat | create one disc object at fixed coordinates; yaw is degrees |
 | `killall [type\|class\|all\|spawned] [remove]` | engine, mission, cheat | kill invaders |
 | `god [on\|off]` | engine, cheat | player invulnerable, kept at full health |
 | `ammo [on\|off\|refill]` | engine, cheat | magazines kept full, or refilled once |
 | `pos` | engine, mission | player position, view heading, health |
+| `players` | engine, mission | count and list live player objects, positions, and health |
 | `teleport <x> <y> <z>` | engine, mission, cheat | move the player |
 | `destroy <radius R \| all \| nearest [n] \| R> [max]` | engine, mission, cheat | collapse buildings |
 | `effects <count> [radius] [scale] [per_tick]` | engine, mission, cheat | explosion effects |
@@ -113,6 +118,11 @@ player, belongs to the invaders (civilians to faction 3) and starts awake, so it
 at once. Large spawns are spread over ticks, `edf_console_spawn_per_tick` (default 20)
 per tick. The first spawn of a type the mission has not loaded reads its files from
 disc on the engine thread, a visible hitch.
+
+**place.** Accepts `rock`, `tank`, `soldier`, `helicopter`, and `bike`, mapped
+to named `Object/*.Sgo` files from the extracted game. The position is exact;
+the command does not perform a ground sweep. A Map Lab scenario can include
+these commands to create objects when the mission starts.
 
 | type | SGO | what (durability) |
 |---|---|---|
@@ -410,4 +420,5 @@ nothing is queued the cost is a lock and a few loads per engine iteration.
   repeated `killall` clears the waves and ends the mission.
 - The first spawn of a type the mission did not preload loads it synchronously on the
   engine thread (tens to hundreds of milliseconds).
-- Soldiers, vehicles and the mothership cannot be spawned.
+- `spawn` does not offer soldiers, vehicles or the mothership as enemy types;
+  the separate `place` command accepts the listed soldier and vehicle assets.

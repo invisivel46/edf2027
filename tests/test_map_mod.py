@@ -1,0 +1,65 @@
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from map_mod import build_project_mod, compile_script, stage_assets, validate_project
+
+
+class MapModTests(unittest.TestCase):
+    def test_script_orders_spawns_and_preserves_absolute_coordinates(self):
+        project = validate_project({
+            "format": "edf2027-map-v1", "name": "Test", "mission": "M202",
+            "spawns": [
+                {"type": "spider", "count": 2, "x": 40, "y": 0, "z": -30, "delay": 5},
+                {"type": "ant", "count": 1, "x": 10, "y": 0, "z": 20, "delay": 0},
+            ], "script": "god on",
+        })
+        script = compile_script(project)
+        self.assertIn("waitmission 0 2s\nrequiremission M202\n", script)
+        self.assertLess(script.index("spawn ant 1 10 0 20"), script.index("spawn spider 2 40 0 -30"))
+        self.assertIn("wait 5s", script)
+        self.assertTrue(script.endswith("god on\n"))
+
+    def test_staging_keeps_original_and_applies_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            game = root / "game"
+            mod = root / "mod"
+            output = root / "staged"
+            (game / "Map01").mkdir(parents=True)
+            (mod / "assets" / "Map01").mkdir(parents=True)
+            (game / "default.xex").write_bytes(b"xex")
+            (game / "Map01" / "Map01.xMap").write_bytes(b"original")
+            (mod / "assets" / "Map01" / "Map01.xMap").write_bytes(b"modded")
+            linked, copied = stage_assets(game, mod, output)
+            self.assertEqual((linked, copied), (1, 1))
+            self.assertEqual((output / "Map01" / "Map01.xMap").read_bytes(), b"modded")
+            self.assertEqual((game / "Map01" / "Map01.xMap").read_bytes(), b"original")
+            with self.assertRaises(ValueError):
+                stage_assets(game, mod, output)
+
+    def test_rejects_unbounded_spawn(self):
+        with self.assertRaises(ValueError):
+            validate_project({"format": "edf2027-map-v1", "name": "Test", "mission": "M202",
+                              "spawns": [{"type": "ant", "count": 3000, "x": 0, "y": 0, "z": 0}]})
+
+    def test_map_pack_runs_on_each_matching_mission_entry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = validate_project({"format": "edf2027-map-v1", "name": "Test",
+                                        "mission": "M202", "spawns": [{"type": "ant", "count": 1,
+                                        "x": 0, "y": 0, "z": 0}]})
+            output = build_project_mod(project, Path(temp) / "map-pack", "map-pack")
+            script = (output / "scripts" / "mission.cfg").read_text(encoding="utf-8")
+            self.assertIn("requiremission M202\nspawn ant", script)
+            self.assertFalse((output / "scripts" / "startup.cfg").exists())
+
+    def test_rejects_nonretail_mission_label(self):
+        with self.assertRaises(ValueError):
+            validate_project({"format": "edf2027-map-v1", "name": "Test",
+                              "mission": "Map01", "spawns": []})
+
+
+if __name__ == "__main__":
+    unittest.main()

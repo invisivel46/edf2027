@@ -3,6 +3,7 @@
 #include "scripted_input_logic.h"
 #include "keybind_logic.h"
 #include "manual_reload_logic.h"
+#include "mission_identity.h"
 #include "native_kbm_logic.h"
 #include "pause_menu.h"
 #include "settings_logic.h"
@@ -53,6 +54,16 @@ void TestXexParsing() {
   CHECK(edf::ParseXexTitleId(xex) == 0);
 }
 
+void TestMissionIdentity() {
+  CHECK(edf::MissionFromPath("GAME:\\MISSION\\M202\\MISSION.CAM") == 202);
+  CHECK(edf::MissionFromPath("game:/mission/m301/start.bvm") == 301);
+  CHECK(edf::MissionFromPath("game:/mission/M2020/start.bvm") == 0);
+  CHECK(edf::MissionFromPath("game:/mission/M202.txt") == 0);
+  CHECK(edf::ParseMissionLabel("M001") == 1);
+  CHECK(edf::ParseMissionLabel("Map01") == 0);
+  CHECK(edf::MissionLabel(202) == "M202");
+}
+
 void TestConfigFiltering() {
   const std::string input =
       "# retained\r\nlog_file = \"run.log\"\r\ngame_data_root D:/game\n"
@@ -66,6 +77,8 @@ void TestConfigFiltering() {
   CHECK(!edf::IsTransientConfigLine("settings_extra=true"));
   CHECK(edf::IsTransientConfigLine("settings=true"));
   CHECK(edf::IsTransientConfigLine("log_file value"));
+  CHECK(edf::IsTransientConfigLine("edf_net_pad_token=secret"));
+  CHECK(edf::IsTransientConfigLine("edf_net_pad_port=30000"));
 }
 
 void TestScriptedInput() {
@@ -1376,6 +1389,7 @@ void TestManualReload() {
 
 int main() {
   TestXexParsing();
+  TestMissionIdentity();
   TestConfigFiltering();
   TestScriptedInput();
   TestFrameLogic();

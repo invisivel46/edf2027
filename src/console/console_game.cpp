@@ -130,6 +130,25 @@ constexpr SpawnType kTypes[] = {
     {"civilian", "PeopleM01", "civilian, man (30)", 3, "clFriendPeople"},
     {"civilianf", "PeopleF01", "civilian, woman (30)", 3, "clFriendPeople"},
 };
+// Disc assets that the original Bat scripts create with their `object` command.
+// Keep this list explicit: arbitrary paths would let a typo reach the guest loader.
+constexpr SpawnType kPlaceTypes[] = {
+    {"rock", "Rock", "rock", -1, nullptr},
+    {"tank", "Tank", "tank", -1, nullptr},
+    {"soldier", "FriendSoldier01", "EDF soldier", -1, nullptr},
+    {"helicopter", "Helicopter_01", "helicopter", -1, nullptr},
+    {"bike", "Bike", "bike", -1, nullptr},
+};
+const SpawnType* FindPlaceType(std::string_view name) {
+  for (const auto& type : kPlaceTypes)
+    if (Lower(name) == Lower(type.name) || Lower(name) == Lower(type.sgo)) return &type;
+  return nullptr;
+}
+std::vector<std::string> PlaceNames() {
+  std::vector<std::string> names;
+  for (const auto& type : kPlaceTypes) names.push_back(type.name);
+  return names;
+}
 const SpawnType* FindType(std::string_view name) {
   for (const auto& type : kTypes)
     if (Lower(name) == Lower(type.name) || Lower(name) == Lower(type.sgo)) return &type;
@@ -622,6 +641,19 @@ void Pos(Invocation& in) {
                m.F32(player + 592), m.F32(player + 596), player));
 }
 
+void Players(Invocation& in) {
+  auto& ctx = *static_cast<ExecContext*>(in.host());
+  const GuestMemory m(ctx.frame->base);
+  int count = 0;
+  for (const uint32_t object : FactionObjects(m, 0)) {
+    if (m.ClassName(object) != "clPlayerObject") continue;
+    const Vec3 p = Position(m, object);
+    in.Print(Fmt("players: #%d object=0x%08X pos=%.1f %.1f %.1f health=%.0f/%.0f",
+                 ++count, object, p.x, p.y, p.z, m.F32(object + 592), m.F32(object + 596)));
+  }
+  in.Print(Fmt("players: %d live player object%s", count, count == 1 ? "" : "s"));
+}
+
 void Teleport(Invocation& in) {
   auto& ctx = *static_cast<ExecContext*>(in.host());
   const GuestMemory m(ctx.frame->base);
@@ -691,6 +723,15 @@ bool GameInMission(EngineFrame& frame) {
   return player && !m.U8(player + 624);
 }
 
+bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius) {
+  const GuestMemory m(frame.base);
+  const uint32_t player = FindPlayer(m);
+  if (!player) return false;
+  const Vec3 position = Position(m, player);
+  const double dx = double(position.x) - x, dz = double(position.z) - z;
+  return dx * dx + dz * dz <= double(radius) * radius;
+}
+
 void RegisterGameCommands(Registry& r) {
   static bool ticking = false;
   if (!ticking) { AddEngineTick(GameTick); ticking = true; }
@@ -716,6 +757,33 @@ void RegisterGameCommands(Registry& r) {
              return;
            }
            Spawn(in);
+         }});
+  r.Add({.name = "place", .usage = "place <asset> <x> <y> <z> [yaw]",
+         .help = "Place one disc object at exact coordinates; yaw is in degrees",
+         .args = {{.name = "asset", .type = ArgType::Choice, .choices = PlaceNames},
+                  {.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "yaw", .type = ArgType::Float, .optional = true, .min = -3600, .max = 3600}},
+         .flags = kEngine | kCheat | kMission,
+         .handler = [](Invocation& in) {
+           const SpawnType* type = FindPlaceType(in.str(0));
+           if (!type) { in.Error("place: unknown disc object"); return; }
+           const SpawnType chosen = *type;
+           const float x = float(in.number(1)), y = float(in.number(2)), z = float(in.number(3));
+           const float yaw = in.has(4) ? float(in.number(4)) * std::numbers::pi_v<float> / 180.0f : 0.0f;
+           in.Print(Fmt("place: %s queued at %.1f %.1f %.1f", chosen.sgo, x, y, z));
+           AddJob({std::string("place ") + chosen.name, [=](GuestCalls& g, EngineFrame& frame) {
+                     const GuestMemory mem(frame.base);
+                     if (!GameInMission(frame) || !EngineIdle(mem)) return true;
+                     const uint32_t object = CreateObject(g, chosen, x, y, z, yaw, true);
+                     if (object) Spawned().insert(object);
+                     Service::Get().Print(object ? Severity::kOk : Severity::kWarn,
+                                          Fmt("place %s: %s at tick %llu", chosen.name,
+                                              object ? "created" : "failed",
+                                              static_cast<unsigned long long>(frame.tick)));
+                     return true;
+                   }});
          }});
   r.Add({.name = "killall", .usage = "killall [type|class|all|spawned] [remove]",
          .help = "Kill every live invader (faction 1), one type, or only console-spawned ones; 'remove' deletes instead",
@@ -755,6 +823,8 @@ void RegisterGameCommands(Registry& r) {
          }});
   r.Add({.name = "pos", .usage = "pos", .help = "Print the player's position, heading and health",
          .flags = kEngine | kMission, .handler = Pos});
+  r.Add({.name = "players", .usage = "players", .help = "List live player objects and positions",
+         .flags = kEngine | kMission, .handler = Players});
   r.Add({.name = "teleport", .usage = "teleport <x> <y> <z>", .help = "Move the player (see 'pos')",
          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},

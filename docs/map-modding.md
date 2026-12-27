@@ -1,0 +1,199 @@
+# Map Lab and mod staging
+
+`Map Lab` edits **scenario placements** and existing `.xMap` object positions.
+It saves a JSON project and compiles spawn waves to EDF2027's existing console
+script format. The canvas uses game X/Z coordinates; Y, count, type and delay
+are editable in the inspector. Drag a marker to move it, use the wheel to zoom,
+hold the middle mouse button to pan, use **Snap 10** for a ten-unit grid,
+and use **Fit** to frame your placements. **Undo** and **Redo** restore layout
+edits; the script text field has its own text undo. The script panel accepts
+extra EDF2027 console commands. The editor uses only Python's standard library.
+Use **Preview** above the script field to inspect the compiled commands before
+exporting them.
+For location-triggered events, enter X and Z in the inspector and choose
+**Insert zone**. It adds `waitnear X Z radius` at the script cursor; put a
+`spawn` or other console command on the following line. The canvas previews
+these areas as green circles. The script continues when player 1 enters the
+area. Script lines run in order, after the timed placements. The
+[console reference](console.md) lists the commands.
+Use **Place object** to insert `place <asset> X Y Z yaw` at the script cursor.
+The scenario canvas previews these placements as squares. The available disc
+assets are `rock`, `tank`, `soldier`, `helicopter`, and `bike`. The game creates
+them when the script runs; they do not modify the original map object table.
+The location trigger reached its "player entered area" branch in a rebuilt
+Mission 1 run (`out/native-bridge-run/binding-validation-20261227-014443-7889e663/game.log`).
+
+For a ready-made Map01 city mission with timed enemy waves, see
+[City Ambush](city-demo.md). The extracted game also contains original
+[developer debug scripts](retail-debug-assets.md), viewable from **Game files**.
+
+```powershell
+python tools/map_editor.py
+python tools/map_mod.py export my-scenario.json my-scenario.cfg
+python tools/map_mod.py build my-scenario.json mods/my-scenario my-scenario
+```
+
+Open the in-game console with the backtick key while the intended mission is
+running, then enter `exec C:/path/to/my-scenario.cfg`. The generated script
+waits for a player before spawning. See [console.md](console.md) for commands.
+
+The mission field is a retail mission folder id such as `M202` for Mission 1.
+Map Lab scripts include `requiremission M202`: they stop without spawning if
+another mission is running. The game reads the id from the mission files it
+loads. Placements still need coordinates from the target mission.
+
+## Edit map objects
+
+Choose **Open .xMap** and select a map from an extracted game folder. Switch to
+**Map objects** mode. The editor reads the companion `.xRes` beside the map in
+the background and draws the placed models as colored, rotated footprints.
+Low ground pieces, props, and taller buildings use different colors. Each
+footprint is a compact convex outline derived from the model's vertex positions.
+It helps select irregular models and judge their placement, but does not show
+holes, textures, or the exact rendered silhouette. Use **Model footprints** to
+toggle the view. The first load may take a while; later loads reuse a small
+geometry cache under
+`%LOCALAPPDATA%\EDF2027\map-cache`. No game meshes or textures are stored in
+that cache. Without the companion `.xRes`, the editor still shows instance dots.
+Selecting a dot or footprint shows its `.Dxm` model name. Choose a name in
+**Model** to highlight matching objects, and use **Find next** to cycle through
+them. Select a dot and drag it, or enter X/Y/Z and rotation in the inspector and
+press **Apply**. Enter an index in **Map object #** and choose **Go to** to
+center a specific instance. Right-drag a rectangle to select several objects,
+then drag any highlighted object to move the group together. **Snap 10** applies
+to the group offset. Edited instances appear orange. **Duplicate** adds a new
+instance of the selected model, offset 10 units so it can be dragged into place.
+New instances are blue diamonds. **Delete** marks selected original instances
+for removal, or restores them if already removed; removed objects appear as red
+crosses. It deletes selected duplicates. **Revert moves** resets the position
+of selected originals. The project's JSON stores moves, additions, removals,
+the SHA-256 of the source map, and its local path.
+To place several copies of a model, choose it under **Model**, enable **Stamp
+model**, and left-click the map. **Snap 10** also applies to stamped positions.
+Each stamp uses a compatible original instance as its template; the status line
+shows when the chosen model has linked metadata and cannot be stamped yet.
+Disable **Stamp model** to select and drag objects again. Use the inspector to
+adjust a stamped object's height and rotation.
+Reopening the project attaches that source automatically when it is still
+available; otherwise use **Open .xMap** to locate it.
+
+Choose **Export map** and save into `mod/assets/Map01/Map01.xMap` (adjust the
+folder and filename for the map you opened). The exporter changes selected
+transform fields and, when additions or removals are present, appends a new instance table
+with recalculated model-name references. It writes a new SGSL wrapped file.
+It cannot overwrite the source. `python tools/xmap.py path/to/Map01.xMap` lists
+embedded models and the number of objects for format inspection.
+
+**Build mod** packages the current project into a new mod folder. It exports
+the changed map under `assets/`, the scenario under `scripts/mission.cfg`, and
+a `mod.json` manifest. Place the new folder under your mods folder to use it
+with `tools/mods.py`.
+
+This is an instance editor. It does not yet edit mesh geometry,
+textures, collision meshes, arbitrary object types, or the mission bytecode.
+Addition and removal support source objects with `extra == 0xffffffff`; other instances have linked
+metadata that has not been decoded. Map object
+record fields are inferred from the retail files. The exported file passes
+decoder round-trip checks. A Map01 streetlight duplicate was staged with the
+rebuilt game, reached Mission 1 gameplay, and exited cleanly after the
+`rebased-clone-loaded` marker. The diagnostic log is
+`out/native-bridge-run/binding-validation-20261227-020304-5eb814c2/game.log`.
+Removing Map01 object 91 with the same rebasing also reached Mission 1 gameplay
+and quit normally; see
+`out/native-bridge-run/binding-validation-20261227-021254-c64922c7/game.log`.
+Visual appearance and collision still need in-game review.
+
+### Instance table boundary
+
+Map01 contains 11,471 records in the table named by header fields at offsets
+`0x10` and `0x14`. The records are 32 bytes each. A test that appended a copy
+and repointed the header loaded the file but crashed during the game's map
+construction (`__imp__sub_820B4D58`, null guest pointer). Removing object 91
+by either swapping in the final record or shifting later records crashed at the
+same instruction. Changing only object 91's model reference to object 0's
+reference also crashed there. Decreasing the count to omit only the final record reached
+Mission 1 gameplay. The word at record offset `+24` is a **relative offset
+from the record to a UTF-16 `.Dxm` name**. Map01's 11,471 records resolve to
+148 names. Rebuilding the table elsewhere requires rebasing every such offset.
+Tests with that rebasing reached gameplay for both a new streetlight and
+removal of object 91.
+
+## Asset mods
+
+Place replacement files beneath `mod/assets/` using the same relative paths
+as the extracted disc. For example, `mod/assets/Map01/Map01.xMap` replaces that
+file in a staged game tree. The loader copies game files and overrides into a
+separate folder, leaving the source intact. This needs roughly the same free
+space as the extracted game. Choose a **new**, empty output path for every stage operation.
+
+```powershell
+python tools/map_mod.py stage "E:/path/to/extracted" mod "E:/edf2027-stage-001"
+edf2027.exe --game_data_root="E:/edf2027-stage-001"
+```
+
+`default.xex` cannot be overridden. `.xRes`, `.bvm` and `.xPath` remain opaque;
+overrides for those files must be complete replacements made by a format-aware
+tool.
+
+The `launch` subcommand stages and starts the game in one step:
+
+```powershell
+python tools/map_mod.py launch "C:/path/to/edf2027.exe" "E:/path/to/extracted" mod "E:/edf2027-stage-002" my-scenario.json
+```
+
+The launch command uses `--edf_exec_mission`, so its scenario script runs each
+time a mission begins and its `requiremission` guard skips other missions.
+Do not put extracted game files or staged asset folders in Git.
+
+## Multiple mod packs
+
+`tools/mods.py` loads several mod packs in dependency order. Put each pack in
+its own subfolder under a mods folder:
+
+Map Lab's **Mod loader** button opens a window for scanning packs, enabling
+them, changing load order, previewing conflicts, staging, and launching EDF2027.
+Required packs are included automatically and shown as **Auto** in the list.
+It copies files on a
+worker thread so the window stays responsive. The same workflow is available
+from the command line below.
+
+```text
+mods/
+  city-remix/
+    mod.json
+    assets/Map01/Map01.xMap
+    scripts/startup.cfg
+    scripts/mission.cfg
+```
+
+Example `mod.json`:
+
+```json
+{
+  "format": "edf2027-mod-v1",
+  "id": "city-remix",
+  "name": "City Remix",
+  "version": "1.0",
+  "requires": []
+}
+```
+
+`assets/` paths match paths under the extracted game folder. `startup.cfg`
+runs once after launch, while `mission.cfg` runs at each mission start. Both are
+optional. The loader combines scripts in dependency order and marks the start
+of each pack, so a failed `requiremission` skips only that pack's script. Map Lab
+generates `mission.cfg` with a guard for the selected retail mission ID. If several mods
+replace the same asset, the later mod wins and the loader reports the conflict.
+The two-pack guard was checked in Mission 1: an `M301` pack stopped and the next
+`M202` pack ran (`out/native-bridge-run/binding-validation-20261227-030845-0c66227c/game.log`).
+The command line also includes required packs automatically from the mods folder.
+Missing dependencies, cycles, duplicate IDs, and `default.xex` overrides fail
+before staging.
+Staging writes `edf2027.mods.txt` in the output game folder so the in-game
+F1 **Map Lab** page can list the active packs and their versions.
+
+```powershell
+python tools/mods.py list mods
+python tools/mods.py stage "E:/path/to/extracted" mods "E:/edf2027-stage-003" city-remix
+python tools/mods.py launch "C:/path/to/edf2027.exe" "E:/path/to/extracted" mods "E:/edf2027-stage-004" city-remix
+```

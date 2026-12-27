@@ -1,0 +1,1082 @@
+"""Visual scenario editor for EDF2027. Run: python tools/map_editor.py"""
+
+from __future__ import annotations
+
+import json
+import hashlib
+import queue
+import threading
+from copy import deepcopy
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from map_mod import SPAWN_TYPES, build_project_mod, compile_script, load_project, validate_project
+from map_history import LayoutHistory
+from map_selection import move_transforms, script_objects, script_zones, select_rectangle
+from dxm import ModelProfile, load_map_model_profiles, point_in_profile, profile_footprint
+from xmap import read as read_xmap, instances as xmap_instances, instance_models, export_patch
+
+
+class MapEditor(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("EDF2027 Map Lab")
+        self.geometry("1200x760")
+        self.minsize(860, 550)
+        self.configure(bg="#101923")
+        self.project: dict = {"format": "edf2027-map-v1", "name": "New scenario",
+                              "mission": "M202", "spawns": [], "script": "",
+                              "map_clones": [], "map_removed": []}
+        self.path: Path | None = None
+        self.game_root: Path | None = None
+        self.map_source: Path | None = None
+        self.map_data: bytes | None = None
+        self.map_instances = []
+        self.map_models: list[str] = []
+        self.safe_templates: dict[str, int] = {}
+        self.map_profiles: dict[str, ModelProfile] = {}
+        self._bounds_queue: queue.Queue = queue.Queue()
+        self._bounds_request = 0
+        self._bounds_loading = False
+        self.map_selected: int | None = None
+        self.map_selection: set[int] = set()
+        self.box_start: tuple[int, int] | None = None
+        self.box_end: tuple[int, int] | None = None
+        self.map_drag_start: tuple[float, float] | None = None
+        self.map_drag_originals: dict[int, tuple[float, float, float, float, float, float]] = {}
+        self.selected: int | None = None
+        self.dragging = False
+        self.pan_last: tuple[int, int] | None = None
+        self.drag_before: dict | None = None
+        self.history = LayoutHistory()
+        self.scale = 0.6  # canvas pixels per game unit
+        self.origin = (450.0, 330.0)
+        self.name_var = tk.StringVar(value=self.project["name"])
+        self.mission_var = tk.StringVar(value=self.project["mission"])
+        self.type_var = tk.StringVar(value="ant")
+        self.count_var = tk.StringVar(value="1")
+        self.x_var = tk.StringVar(value="0")
+        self.y_var = tk.StringVar(value="0")
+        self.z_var = tk.StringVar(value="0")
+        self.delay_var = tk.StringVar(value="0")
+        self.rx_var = tk.StringVar(value="0")
+        self.ry_var = tk.StringVar(value="0")
+        self.rz_var = tk.StringVar(value="0")
+        self.object_id_var = tk.StringVar()
+        self.model_var = tk.StringVar()
+        self.status_var = tk.StringVar(value="Left click to place a spawn. Drag to move. Mouse wheel zooms.")
+        self.mode_var = tk.StringVar(value="Scenario")
+        self.snap_var = tk.BooleanVar(value=False)
+        self.footprints_var = tk.BooleanVar(value=True)
+        self.stamp_var = tk.BooleanVar(value=False)
+        self._build()
+        self.draw()
+
+    def _build(self) -> None:
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("TFrame", background="#101923")
+        style.configure("TLabel", background="#101923", foreground="#dce8ee")
+        style.configure("TButton", padding=5)
+        style.configure("Treeview", background="#172632", foreground="#e4f1f2",
+                        fieldbackground="#172632", rowheight=25)
+        style.map("Treeview", background=[("selected", "#177f91")])
+        toolbar = ttk.Frame(self)
+        toolbar.pack(fill="x", padx=12, pady=(12, 8))
+        project_bar = ttk.Frame(toolbar)
+        project_bar.pack(fill="x")
+        map_bar = ttk.Frame(toolbar)
+        map_bar.pack(fill="x", pady=(6, 0))
+        for label, action in (("New", self.new), ("Open", self.open), ("Save", self.save),
+                              ("Undo", self.undo_layout), ("Redo", self.redo_layout),
+                              ("Export .cfg", self.export)):
+            ttk.Button(project_bar, text=label, command=action).pack(side="left", padx=(0, 6))
+        ttk.Label(project_bar, text="Scenario").pack(side="left", padx=(6, 5))
+        ttk.Entry(project_bar, textvariable=self.name_var, width=18).pack(side="left")
+        ttk.Label(project_bar, text="Mission").pack(side="left", padx=(12, 5))
+        self.mission_choice = ttk.Combobox(project_bar, textvariable=self.mission_var, width=8)
+        self.mission_choice.pack(side="left")
+        ttk.Label(project_bar, text="Mission 1 = M202").pack(side="left", padx=(6, 0))
+        for label, action in (("Game files", self.scan_game), ("Open .xMap", self.open_xmap),
+                              ("Export map", self.export_map), ("Build mod", self.build_mod),
+                              ("Mod loader", self.open_mod_loader), ("Fit", self.fit)):
+            ttk.Button(map_bar, text=label, command=action).pack(side="left", padx=(0, 6))
+        ttk.Label(map_bar, text="View").pack(side="left", padx=(12, 5))
+        ttk.Combobox(map_bar, textvariable=self.mode_var, values=("Scenario", "Map objects"),
+                     state="readonly", width=12).pack(side="left")
+        ttk.Checkbutton(map_bar, text="Snap 10", variable=self.snap_var).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(map_bar, text="Model footprints", variable=self.footprints_var,
+                        command=self.draw).pack(side="left", padx=(12, 0))
+        ttk.Checkbutton(map_bar, text="Stamp model", variable=self.stamp_var).pack(side="left", padx=(12, 0))
+        self.mode_var.trace_add("write", lambda *_: self.fit())
+
+        body = ttk.Panedwindow(self, orient="horizontal")
+        body.pack(fill="both", expand=True, padx=12)
+        canvas_frame = ttk.Frame(body)
+        body.add(canvas_frame, weight=5)
+        self.canvas = tk.Canvas(canvas_frame, bg="#101d29", highlightthickness=1,
+                                highlightbackground="#35505c", cursor="crosshair")
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Configure>", lambda _: self.draw())
+        self.canvas.bind("<Button-1>", self.mouse_down)
+        self.canvas.bind("<B1-Motion>", self.mouse_drag)
+        self.canvas.bind("<ButtonRelease-1>", self.mouse_up)
+        self.canvas.bind("<MouseWheel>", self.zoom)
+        self.canvas.bind("<ButtonPress-2>", self.pan_start)
+        self.canvas.bind("<B2-Motion>", self.pan_drag)
+        self.canvas.bind("<ButtonRelease-2>", self.pan_end)
+        self.canvas.bind("<ButtonPress-3>", self.box_select_start)
+        self.canvas.bind("<B3-Motion>", self.box_select_drag)
+        self.canvas.bind("<ButtonRelease-3>", self.box_select_end)
+        self.canvas.bind("<Button-4>", lambda event: self.zoom_steps(event, 1))
+        self.canvas.bind("<Button-5>", lambda event: self.zoom_steps(event, -1))
+
+        side_holder = ttk.Frame(body)
+        body.add(side_holder, weight=2)
+        side_canvas = tk.Canvas(side_holder, width=420, bg="#101923", highlightthickness=0)
+        side_scroll = ttk.Scrollbar(side_holder, orient="vertical", command=side_canvas.yview)
+        side_canvas.configure(yscrollcommand=side_scroll.set)
+        side_canvas.pack(side="left", fill="both", expand=True)
+        side_scroll.pack(side="right", fill="y")
+        side = ttk.Frame(side_canvas)
+        side_window = side_canvas.create_window((0, 0), window=side, anchor="nw")
+        side.bind("<Configure>", lambda _: side_canvas.configure(scrollregion=side_canvas.bbox("all")))
+        side_canvas.bind("<Configure>", lambda event: side_canvas.itemconfigure(side_window, width=event.width))
+        ttk.Label(side, text="Placements", font=("Segoe UI", 13, "bold")).pack(anchor="w", pady=(2, 8))
+        self.tree = ttk.Treeview(side, columns=("type", "count", "time", "pos"), show="headings", height=11)
+        for key, title, width in (("type", "Type", 85), ("count", "#", 35),
+                                  ("time", "At", 45), ("pos", "X, Z", 115)):
+            self.tree.heading(key, text=title)
+            self.tree.column(key, width=width, anchor="w")
+        self.tree.pack(fill="x")
+        self.tree.bind("<<TreeviewSelect>>", self.tree_select)
+        object_lookup = ttk.Frame(side)
+        object_lookup.pack(fill="x", pady=(10, 0))
+        ttk.Label(object_lookup, text="Map object #").pack(side="left")
+        ttk.Entry(object_lookup, textvariable=self.object_id_var, width=9).pack(side="left", padx=7)
+        ttk.Button(object_lookup, text="Go to", command=self.go_to_object).pack(side="left")
+        ttk.Button(object_lookup, text="Duplicate", command=self.duplicate_map_object).pack(side="left", padx=(6, 0))
+        model_lookup = ttk.Frame(side)
+        model_lookup.pack(fill="x", pady=(6, 0))
+        ttk.Label(model_lookup, text="Model").pack(side="left")
+        self.model_choice = ttk.Combobox(model_lookup, textvariable=self.model_var, state="readonly", width=20)
+        self.model_choice.pack(side="left", fill="x", expand=True, padx=(7, 5))
+        self.model_choice.bind("<<ComboboxSelected>>", lambda _: self.find_model())
+        model_actions = ttk.Frame(side)
+        model_actions.pack(fill="x", pady=(4, 0))
+        ttk.Button(model_actions, text="Find next", command=self.find_model).pack(side="left")
+        ttk.Button(model_actions, text="Revert moves", command=self.revert_map_moves).pack(side="left", padx=(5, 0))
+        fields = ttk.Frame(side)
+        fields.pack(fill="x", pady=10)
+        for row, (label, var) in enumerate((("Type", self.type_var), ("Count", self.count_var),
+                                            ("X", self.x_var), ("Y", self.y_var),
+                                            ("Z", self.z_var), ("Delay (s)", self.delay_var),
+                                            ("Rot X", self.rx_var), ("Rot Y", self.ry_var),
+                                            ("Rot Z", self.rz_var))):
+            ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w", pady=3)
+            if label == "Type":
+                widget = ttk.Combobox(fields, textvariable=var, values=SPAWN_TYPES, state="readonly")
+            else:
+                widget = ttk.Entry(fields, textvariable=var, width=14)
+            widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
+        fields.columnconfigure(1, weight=1)
+        actions = ttk.Frame(side)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Add", command=self.add).pack(side="left", padx=(0, 5))
+        ttk.Button(actions, text="Apply", command=self.apply).pack(side="left", padx=(0, 5))
+        ttk.Button(actions, text="Delete", command=self.delete).pack(side="left")
+        script_actions = ttk.Frame(side)
+        script_actions.pack(fill="x", pady=(4, 0))
+        ttk.Button(script_actions, text="Insert zone", command=self.insert_zone).pack(side="left")
+        ttk.Button(script_actions, text="Place object", command=self.insert_object).pack(side="left", padx=(5, 0))
+        script_header = ttk.Frame(side)
+        script_header.pack(fill="x", pady=(18, 5))
+        ttk.Label(script_header, text="Additional console script", font=("Segoe UI", 11, "bold")).pack(side="left")
+        ttk.Button(script_header, text="Preview", command=self.preview_script).pack(side="right")
+        self.script_text = tk.Text(side, width=36, height=8, bg="#172632", fg="#e4f1f2",
+                                   insertbackground="#e4f1f2", wrap="none", undo=True)
+        self.script_text.pack(fill="both", expand=True)
+        self.script_text.bind("<FocusOut>", lambda _: self.draw())
+        ttk.Label(side, text="Runs after timed placements. Use wait, spawn, god, etc.").pack(anchor="w", pady=5)
+        ttk.Label(self, textvariable=self.status_var).pack(anchor="w", padx=12, pady=8)
+        self.bind("<Control-s>", lambda _: self.save())
+        self.bind("<Control-z>", lambda _: self.undo_layout() if self.focus_get() != self.script_text else None)
+        self.bind("<Control-Shift-Z>", lambda _: self.redo_layout() if self.focus_get() != self.script_text else None)
+        self.bind("<Delete>", lambda _: self.delete() if self.focus_get() != self.script_text else None)
+
+    def _layout_snapshot(self) -> dict:
+        return deepcopy({"spawns": self.project["spawns"],
+                         "map_changes": self.project.get("map_changes", {}),
+                         "map_clones": self.project.get("map_clones", []),
+                         "map_removed": self.project.get("map_removed", [])})
+
+    def _record_layout(self, before: dict) -> None:
+        self.history.record(before, self._layout_snapshot())
+
+    def _restore_layout(self, snapshot: dict, action: str) -> None:
+        self.project["spawns"] = snapshot["spawns"]
+        self.project["map_changes"] = snapshot["map_changes"]
+        self.project["map_clones"] = snapshot["map_clones"]
+        self.project["map_removed"] = snapshot["map_removed"]
+        self.selected = self.map_selected = None
+        self.map_selection.clear()
+        self.refresh_tree()
+        self.draw()
+        self.status_var.set(f"{action} layout edit")
+
+    def undo_layout(self) -> None:
+        snapshot = self.history.undo(self._layout_snapshot())
+        if snapshot is not None:
+            self._restore_layout(snapshot, "Undid")
+
+    def redo_layout(self) -> None:
+        snapshot = self.history.redo(self._layout_snapshot())
+        if snapshot is not None:
+            self._restore_layout(snapshot, "Redid")
+
+    def _sync_project(self) -> None:
+        self.project["name"] = self.name_var.get().strip()
+        self.project["mission"] = self.mission_var.get().strip()
+        self.project["script"] = self.script_text.get("1.0", "end-1c")
+
+    def _point(self, x: float, z: float) -> tuple[float, float]:
+        return self.origin[0] + x * self.scale, self.origin[1] - z * self.scale
+
+    def _world_raw(self, x: float, y: float) -> tuple[float, float]:
+        return (x - self.origin[0]) / self.scale, (self.origin[1] - y) / self.scale
+
+    def _world(self, x: float, y: float) -> tuple[float, float]:
+        wx, wz = self._world_raw(x, y)
+        if self.snap_var.get():
+            return round(wx / 10) * 10, round(wz / 10) * 10
+        return round(wx, 1), round(wz, 1)
+
+    def draw(self) -> None:
+        c = self.canvas
+        c.delete("all")
+        width, height = c.winfo_width(), c.winfo_height()
+        if width < 2 or height < 2:
+            return
+        step = max(20, 100 * self.scale)
+        for x in range(int(self.origin[0] % step), width, int(step)):
+            c.create_line(x, 0, x, height, fill="#223744")
+        for y in range(int(self.origin[1] % step), height, int(step)):
+            c.create_line(0, y, width, y, fill="#223744")
+        ox, oy = self.origin
+        c.create_line(ox, 0, ox, height, fill="#397a8c", width=2)
+        c.create_line(0, oy, width, oy, fill="#397a8c", width=2)
+        if self.map_instances and self.mode_var.get() == "Map objects":
+            if self.footprints_var.get() and self.map_profiles:
+                self._draw_footprints(width, height)
+            changed = self.project.get("map_changes", {})
+            removed = set(self.project.get("map_removed", []))
+            highlighted_model = self.model_var.get()
+            for instance in self.map_instances:
+                px, py = self._map_point(instance.index)
+                if -2 <= px <= width+2 and -2 <= py <= height+2:
+                    if instance.index in removed:
+                        c.create_line(px-4, py-4, px+4, py+4, fill="#fb6877", width=2)
+                        c.create_line(px-4, py+4, px+4, py-4, fill="#fb6877", width=2)
+                    elif str(instance.index) in changed:
+                        c.create_oval(px-2, py-2, px+2, py+2, fill="#fca43a", outline="")
+                    elif highlighted_model and self.map_models[instance.index] == highlighted_model:
+                        c.create_oval(px-3, py-3, px+3, py+3, fill="#6ee9e0", outline="")
+                    else:
+                        c.create_line(px, py, px+1, py, fill="#506b76")
+            for index in range(len(self.map_instances), self._map_total()):
+                px, py = self._map_point(index)
+                if -8 <= px <= width+8 and -8 <= py <= height+8:
+                    c.create_polygon(px, py-6, px+6, py, px, py+6, px-6, py,
+                                     fill="#a9bcff", outline="#eef3ff")
+            for index in self.map_selection:
+                px, py = self._map_point(index)
+                c.create_oval(px-8, py-8, px+8, py+8, outline="#3de0cd", width=2)
+                profile = self._profile_for(index)
+                if self.footprints_var.get() and profile:
+                    polygon = [value for x, z in profile_footprint(profile, self._map_transform(index))
+                               for value in self._point(x, z)]
+                    c.create_polygon(*polygon, fill="", outline="#3de0cd", width=2)
+            if self.map_selected is not None:
+                px, py = self._map_point(self.map_selected)
+                c.create_text(px+12, py-14, anchor="w", text=f"object #{self.map_selected}", fill="#3de0cd")
+            if self.box_start is not None and self.box_end is not None:
+                x1, y1 = self.box_start
+                x2, y2 = self.box_end
+                c.create_rectangle(x1, y1, x2, y2, outline="#6ee9a1", dash=(5, 3))
+        if self.mode_var.get() == "Scenario":
+            for x, z, radius in script_zones(self.script_text.get("1.0", "end-1c")):
+                px, py = self._point(x, z)
+                r = radius * self.scale
+                c.create_oval(px-r, py-r, px+r, py+r, outline="#6ee9a1", width=2, dash=(5, 3))
+                c.create_text(px+r+6, py, anchor="w", text=f"zone r{radius:g}", fill="#6ee9a1")
+            for asset, x, z in script_objects(self.script_text.get("1.0", "end-1c")):
+                px, py = self._point(x, z)
+                c.create_rectangle(px-6, py-6, px+6, py+6, outline="#a9bcff", width=2)
+                c.create_text(px+10, py-10, anchor="w", text=asset, fill="#a9bcff")
+        palette = {"ant": "#fca43a", "spider": "#db6ac5", "ufo": "#58d6ec",
+                   "hector": "#e96b6b", "civilian": "#a6d96a"}
+        for i, spawn in enumerate(self.project["spawns"]):
+            x, y = self._point(spawn["x"], spawn["z"])
+            color = next((v for k, v in palette.items() if spawn["type"].startswith(k)), "#f4d87a")
+            radius = 11 if i == self.selected else 8
+            c.create_oval(x-radius, y-radius, x+radius, y+radius, fill=color,
+                          outline="#ffffff" if i == self.selected else "#101d29", width=2)
+            c.create_text(x+13, y-12, anchor="w", text=f"{spawn['type']} ×{spawn['count']}",
+                          fill="#dce8ee", font=("Segoe UI", 9))
+        c.create_rectangle(0, 0, min(width, 475), 24, fill="#101923", outline="")
+        c.create_text(10, 12, anchor="w", text="X →   Z ↑   •   .xRes model footprints",
+                      fill="#dce8ee", font=("Segoe UI", 10))
+
+    def _profile_for(self, index: int) -> ModelProfile | None:
+        if index < len(self.map_instances):
+            model = self.map_models[index]
+        else:
+            source = self.project["map_clones"][index - len(self.map_instances)]["source_index"]
+            model = self.map_models[source]
+        return self.map_profiles.get(model.casefold())
+
+    def _draw_footprints(self, width: int, height: int) -> None:
+        removed = set(self.project.get("map_removed", []))
+        for index in range(self._map_total()):
+            if index in removed:
+                continue
+            profile = self._profile_for(index)
+            if not profile:
+                continue
+            bounds = profile.bounds
+            size_x, size_z = bounds[3] - bounds[0], bounds[5] - bounds[2]
+            if size_x * size_z < 4 or max(size_x, size_z) * self.scale < 2:
+                continue
+            polygon = [value for x, z in profile_footprint(profile, self._map_transform(index))
+                       for value in self._point(x, z)]
+            xs, ys = polygon[0::2], polygon[1::2]
+            if max(xs) < 0 or min(xs) > width or max(ys) < 0 or min(ys) > height:
+                continue
+            height_units = bounds[4] - bounds[1]
+            color = "#243e49" if height_units < 2 else "#405963" if height_units < 15 else "#6d6570"
+            self.canvas.create_polygon(*polygon, fill=color, outline="#39515d", width=1)
+
+    def _hit(self, x: float, y: float) -> int | None:
+        for i in range(len(self.project["spawns"])-1, -1, -1):
+            px, py = self._point(self.project["spawns"][i]["x"], self.project["spawns"][i]["z"])
+            if (px-x)**2 + (py-y)**2 < 16**2:
+                return i
+        return None
+
+    def mouse_down(self, event: tk.Event) -> None:
+        if self.mode_var.get() == "Map objects":
+            if self.stamp_var.get():
+                self.stamp_map_object(event.x, event.y)
+                return
+            self._select_map_at(event.x, event.y)
+            self.dragging = self.map_selected is not None
+            self.drag_before = self._layout_snapshot() if self.dragging else None
+            if self.dragging:
+                self.map_drag_start = self._world_raw(event.x, event.y)
+                self.map_drag_originals = {index: self._map_transform(index)
+                                           for index in self.map_selection}
+            return
+        hit = self._hit(event.x, event.y)
+        if hit is None:
+            self.x_var.set(str(self._world(event.x, event.y)[0]))
+            self.z_var.set(str(self._world(event.x, event.y)[1]))
+            self.add()
+        else:
+            self.select(hit)
+        self.dragging = True
+        self.drag_before = self._layout_snapshot()
+
+    def mouse_drag(self, event: tk.Event) -> None:
+        if self.mode_var.get() == "Map objects":
+            if self.dragging and self.map_drag_start is not None:
+                x, z = self._world_raw(event.x, event.y)
+                dx, dz = x - self.map_drag_start[0], z - self.map_drag_start[1]
+                if self.snap_var.get():
+                    dx, dz = round(dx / 10) * 10, round(dz / 10) * 10
+                changed = move_transforms(self.map_drag_originals, dx, dz)
+                for index, transform in changed.items():
+                    if index < len(self.map_instances):
+                        self.project.setdefault("map_changes", {})[str(index)] = transform
+                    else:
+                        self.project["map_clones"][index - len(self.map_instances)]["transform"] = transform
+                if self.map_selected is not None:
+                    self.x_var.set(str(changed[self.map_selected][0]))
+                    self.z_var.set(str(changed[self.map_selected][2]))
+                self.draw()
+            return
+        if self.dragging and self.selected is not None:
+            x, z = self._world(event.x, event.y)
+            self.project["spawns"][self.selected].update(x=x, z=z)
+            self.x_var.set(str(x)); self.z_var.set(str(z))
+            self.refresh_tree()
+            self.draw()
+
+    def mouse_up(self, _: tk.Event) -> None:
+        if self.drag_before is not None:
+            self._record_layout(self.drag_before)
+        self.drag_before = None
+        self.dragging = False
+        self.map_drag_start = None
+        self.map_drag_originals = {}
+
+    def box_select_start(self, event: tk.Event) -> None:
+        if self.mode_var.get() == "Map objects" and self.map_instances:
+            self.box_start = self.box_end = (event.x, event.y)
+            self.draw()
+
+    def box_select_drag(self, event: tk.Event) -> None:
+        if self.box_start is not None:
+            self.box_end = (event.x, event.y)
+            self.draw()
+
+    def box_select_end(self, event: tk.Event) -> None:
+        if self.box_start is None:
+            return
+        x1, y1 = self.box_start
+        self.box_start = self.box_end = None
+        wx1, wz1 = self._world_raw(x1, y1)
+        wx2, wz2 = self._world_raw(event.x, event.y)
+        self.map_selection = select_rectangle(
+            [(self._map_position(index)[0], self._map_position(index)[2])
+             for index in range(self._map_total())], (wx1, wz1, wx2, wz2))
+        if self.map_selection:
+            self._select_map(min(self.map_selection), keep_selection=True)
+            self.status_var.set(f"Selected {len(self.map_selection)} map objects. Drag one to move the group.")
+        else:
+            self.map_selected = None
+            self.status_var.set("No map objects in the selected area.")
+            self.draw()
+
+    def pan_start(self, event: tk.Event) -> None:
+        self.pan_last = (event.x, event.y)
+
+    def pan_drag(self, event: tk.Event) -> None:
+        if self.pan_last is None:
+            return
+        self.origin = (self.origin[0] + event.x - self.pan_last[0],
+                       self.origin[1] + event.y - self.pan_last[1])
+        self.pan_last = (event.x, event.y)
+        self.draw()
+
+    def pan_end(self, _: tk.Event) -> None:
+        self.pan_last = None
+
+    def zoom(self, event: tk.Event) -> None:
+        self.zoom_steps(event, 1 if event.delta > 0 else -1)
+
+    def zoom_steps(self, event: tk.Event, direction: int) -> None:
+        wx, wz = self._world_raw(event.x, event.y)
+        self.scale = max(0.08, min(8.0, self.scale * (1.2 if direction > 0 else 1 / 1.2)))
+        self.origin = (event.x - wx * self.scale, event.y + wz * self.scale)
+        self.draw()
+
+    def fit(self) -> None:
+        if self.mode_var.get() == "Map objects" and self.map_instances:
+            positions = [self._map_position(index) for index in range(self._map_total())]
+            xs, zs = [s[0] for s in positions], [s[2] for s in positions]
+        else:
+            spawns = self.project["spawns"]
+            xs, zs = [s["x"] for s in spawns], [s["z"] for s in spawns]
+        if xs:
+            self.scale = min(2.0, max(0.08, min((self.canvas.winfo_width()-100) / max(200, max(xs)-min(xs)),
+                                               (self.canvas.winfo_height()-100) / max(200, max(zs)-min(zs)))))
+            self.origin = (self.canvas.winfo_width()/2 - (min(xs)+max(xs))/2*self.scale,
+                           self.canvas.winfo_height()/2 + (min(zs)+max(zs))/2*self.scale)
+        else:
+            self.scale = 0.6
+            self.origin = (self.canvas.winfo_width()/2, self.canvas.winfo_height()/2)
+        self.draw()
+
+    def refresh_tree(self) -> None:
+        self.tree.delete(*self.tree.get_children())
+        for i, s in enumerate(self.project["spawns"]):
+            self.tree.insert("", "end", iid=str(i), values=(s["type"], s["count"],
+                             f"{s.get('delay', 0):g}s", f"{s['x']:g}, {s['z']:g}"))
+        if self.selected is not None and self.selected < len(self.project["spawns"]):
+            self.tree.selection_set(str(self.selected))
+
+    def select(self, index: int) -> None:
+        self.selected = index
+        s = self.project["spawns"][index]
+        for var, key in ((self.type_var, "type"), (self.count_var, "count"),
+                         (self.x_var, "x"), (self.y_var, "y"), (self.z_var, "z"),
+                         (self.delay_var, "delay")):
+            var.set(str(s.get(key, 0)))
+        if self.tree.exists(str(index)) and self.tree.selection() != (str(index),):
+            self.tree.selection_set(str(index))
+        self.draw()
+
+    def tree_select(self, _: tk.Event) -> None:
+        selection = self.tree.selection()
+        if selection and int(selection[0]) != self.selected:
+            self.select(int(selection[0]))
+
+    def _form(self) -> dict | None:
+        try:
+            return {"type": self.type_var.get(), "count": int(self.count_var.get()),
+                    "x": float(self.x_var.get()), "y": float(self.y_var.get()),
+                    "z": float(self.z_var.get()), "delay": float(self.delay_var.get())}
+        except ValueError:
+            messagebox.showerror("Invalid placement", "Count and coordinates must be numbers.")
+            return None
+
+    def add(self) -> None:
+        if self.mode_var.get() == "Map objects":
+            messagebox.showinfo("Map objects", "Select and move an existing map object, then export the map asset.")
+            return
+        item = self._form()
+        if item is None:
+            return
+        before = self._layout_snapshot()
+        self.project["spawns"].append(item)
+        self._record_layout(before)
+        self.refresh_tree()
+        self.select(len(self.project["spawns"])-1)
+        self.status_var.set("Added spawn. Save the project to keep your edits.")
+
+    def insert_zone(self) -> None:
+        if self.mode_var.get() != "Scenario":
+            self.mode_var.set("Scenario")
+        try:
+            x, z = float(self.x_var.get()), float(self.z_var.get())
+            if not all(-100000 <= value <= 100000 for value in (x, z)):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Invalid zone", "Set valid X and Z coordinates in the inspector.")
+            return
+        radius = simpledialog.askfloat("Area trigger", "Trigger radius in game units", initialvalue=30,
+                                       minvalue=0.1, maxvalue=100000, parent=self)
+        if radius is None:
+            return
+        self.script_text.insert("insert", f"waitnear {x:g} {z:g} {radius:g}\n")
+        self.status_var.set("Inserted a player area trigger. Add its commands on the following lines.")
+        self.draw()
+
+    def insert_object(self) -> None:
+        if self.mode_var.get() != "Scenario":
+            self.mode_var.set("Scenario")
+        asset = simpledialog.askstring("Place disc object",
+                                       "Object: rock, tank, soldier, helicopter, or bike",
+                                       initialvalue="tank", parent=self)
+        if asset is None:
+            return
+        asset = asset.strip().casefold()
+        if asset not in {"rock", "tank", "soldier", "helicopter", "bike"}:
+            messagebox.showerror("Invalid object", "Choose rock, tank, soldier, helicopter, or bike.")
+            return
+        try:
+            x, y, z = (float(var.get()) for var in (self.x_var, self.y_var, self.z_var))
+            if not all(-100000 <= value <= 100000 for value in (x, y, z)):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Invalid position", "Set valid X, Y and Z coordinates in the inspector.")
+            return
+        yaw = simpledialog.askfloat("Object rotation", "Yaw in degrees", initialvalue=0,
+                                    minvalue=-3600, maxvalue=3600, parent=self)
+        if yaw is None:
+            return
+        self.script_text.insert("insert", f"place {asset} {x:g} {y:g} {z:g} {yaw:g}\n")
+        self.status_var.set(f"Added {asset} to the scenario script at {x:g}, {y:g}, {z:g}.")
+        self.draw()
+
+    def apply(self) -> None:
+        if self.mode_var.get() == "Map objects":
+            if self.map_selected is not None:
+                try:
+                    x, y, z = float(self.x_var.get()), float(self.y_var.get()), float(self.z_var.get())
+                    rx, ry, rz = float(self.rx_var.get()), float(self.ry_var.get()), float(self.rz_var.get())
+                    if not all(-100000 <= value <= 100000 for value in (x, y, z, rx, ry, rz)):
+                        raise ValueError("transform values must be within +/-100000")
+                    before = self._layout_snapshot()
+                    if self.map_selected < len(self.map_instances):
+                        self.project.setdefault("map_changes", {})[str(self.map_selected)] = [x, y, z, rx, ry, rz]
+                    else:
+                        self.project["map_clones"][self.map_selected - len(self.map_instances)]["transform"] = [
+                            x, y, z, rx, ry, rz]
+                    self._record_layout(before)
+                    self.draw()
+                except ValueError as error:
+                    messagebox.showerror("Invalid position", str(error))
+            return
+        if self.selected is None:
+            return
+        item = self._form()
+        if item is None:
+            return
+        before = self._layout_snapshot()
+        self.project["spawns"][self.selected] = item
+        self._record_layout(before)
+        self.refresh_tree(); self.draw()
+
+    def delete(self) -> None:
+        if self.mode_var.get() == "Map objects":
+            if self.map_selected is not None:
+                before = self._layout_snapshot()
+                originals = [index for index in self.map_selection if index < len(self.map_instances)]
+                clones = sorted((index - len(self.map_instances) for index in self.map_selection
+                                 if index >= len(self.map_instances)), reverse=True)
+                removed = set(self.project.get("map_removed", []))
+                for index in originals:
+                    if self.map_instances[index].extra != 0xFFFFFFFF:
+                        messagebox.showerror("Cannot remove", f"Object #{index} has linked metadata.")
+                        return
+                    if index in removed:
+                        removed.remove(index)
+                    else:
+                        removed.add(index)
+                if len(removed) >= len(self.map_instances):
+                    messagebox.showerror("Cannot remove", "Keep at least one original map object.")
+                    return
+                self.project["map_removed"] = sorted(removed)
+                for index in clones:
+                    del self.project["map_clones"][index]
+                self._record_layout(before)
+                self.map_selected = None
+                self.map_selection.clear()
+                self.draw()
+            return
+        if self.selected is not None:
+            before = self._layout_snapshot()
+            del self.project["spawns"][self.selected]
+            self._record_layout(before)
+            self.selected = None
+            self.refresh_tree(); self.draw()
+
+    def new(self) -> None:
+        self.project = {"format": "edf2027-map-v1", "name": "New scenario",
+                        "mission": "M202", "spawns": [], "script": "",
+                        "map_clones": [], "map_removed": []}
+        self.path = self.selected = None
+        self.history.clear()
+        self.drag_before = None
+        self.map_source = self.map_data = self.map_selected = None
+        self.map_selection.clear()
+        self.map_instances = []
+        self.map_models = []
+        self.model_var.set("")
+        self.model_choice.configure(values=())
+        self.mode_var.set("Scenario")
+        self.name_var.set(self.project["name"]); self.mission_var.set("M202")
+        self.script_text.delete("1.0", "end")
+        self.refresh_tree(); self.fit()
+
+    def open(self) -> None:
+        chosen = filedialog.askopenfilename(filetypes=[("EDF2027 project", "*.json")])
+        if not chosen:
+            return
+        try:
+            project = load_project(Path(chosen))
+        except (OSError, ValueError, json.JSONDecodeError) as error:
+            messagebox.showerror("Cannot open project", str(error)); return
+        self.project, self.path, self.selected = project, Path(chosen), None
+        self.history.clear()
+        self.drag_before = None
+        self.map_source = self.map_data = self.map_selected = None
+        self.map_selection.clear()
+        self.map_instances = []
+        self.map_models = []
+        self.model_var.set("")
+        self.model_choice.configure(values=())
+        self.mode_var.set("Scenario")
+        self.name_var.set(project["name"]); self.mission_var.set(project["mission"])
+        self.script_text.delete("1.0", "end")
+        self.script_text.insert("1.0", project.get("script", ""))
+        self.refresh_tree(); self.fit()
+        source_text = project.get("map_source_path")
+        if source_text:
+            source = Path(source_text)
+            if not source.is_absolute():
+                source = self.path.parent / source
+            try:
+                self._attach_xmap(source)
+            except (OSError, ValueError) as error:
+                self.status_var.set(f"Project opened; reopen its .xMap: {error}")
+                return
+        self.status_var.set(f"Opened {self.path}")
+
+    def save(self) -> None:
+        self._sync_project()
+        if not self.path:
+            chosen = filedialog.asksaveasfilename(defaultextension=".json",
+                                                   filetypes=[("EDF2027 project", "*.json")])
+            if not chosen:
+                return
+            self.path = Path(chosen)
+        try:
+            validate_project(self.project)
+            self.path.write_text(json.dumps(self.project, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot save project", str(error)); return
+        self.status_var.set(f"Saved {self.path}")
+
+    def export(self) -> None:
+        self._sync_project()
+        chosen = filedialog.asksaveasfilename(defaultextension=".cfg",
+                                               filetypes=[("EDF2027 console script", "*.cfg")])
+        if not chosen:
+            return
+        try:
+            validate_project(self.project)
+            Path(chosen).write_text(compile_script(self.project), encoding="utf-8")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot export", str(error)); return
+        self.status_var.set(f"Exported {chosen}. Run: exec {chosen}")
+
+    def preview_script(self) -> None:
+        self._sync_project()
+        try:
+            validate_project(self.project)
+            script = compile_script(self.project)
+        except ValueError as error:
+            messagebox.showerror("Cannot compile script", str(error)); return
+        window = tk.Toplevel(self)
+        window.title("Compiled EDF2027 script")
+        window.geometry("700x500")
+        preview = tk.Text(window, bg="#172632", fg="#e4f1f2", font=("Consolas", 10), wrap="none")
+        preview.pack(fill="both", expand=True, padx=8, pady=8)
+        preview.insert("1.0", script)
+        preview.configure(state="disabled")
+
+    def scan_game(self) -> None:
+        chosen = filedialog.askdirectory(title="Choose extracted EDF 2017 folder (contains default.xex)")
+        if not chosen:
+            return
+        root = Path(chosen)
+        if not (root / "default.xex").is_file():
+            messagebox.showerror("Invalid game folder", "Choose the folder containing default.xex")
+            return
+        self.game_root = root
+        missions = sorted(path.name for path in (root / "Mission").glob("M*") if path.is_dir())
+        maps = sorted(path for path in root.glob("Map*/*.xMap") if path.is_file())
+        self.mission_choice.configure(values=missions)
+        window = tk.Toplevel(self)
+        window.title("EDF 2017 game files")
+        window.geometry("650x500")
+        window.configure(bg="#101923")
+        ttk.Label(window, text=f"{len(missions)} mission folders  •  {len(maps)} map files",
+                  font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=12, pady=12)
+        listing = tk.Text(window, bg="#172632", fg="#e4f1f2", font=("Consolas", 10),
+                          padx=12, pady=10, wrap="none")
+        listing.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        listing.insert("end", "MAP FILES\n")
+        for path in maps:
+            listing.insert("end", f"  {path.relative_to(root)}  {path.stat().st_size / 1048576:.1f} MiB\n")
+        listing.insert("end", "\nMISSION FOLDERS\n  " + ", ".join(missions) + "\n")
+        listing.configure(state="disabled")
+        ttk.Button(window, text="Browse retail debug scripts", command=self.browse_debug_scripts).pack(
+            anchor="w", padx=12, pady=(0, 12))
+        self.status_var.set(f"Loaded game inventory from {root}")
+
+    def browse_debug_scripts(self) -> None:
+        if self.game_root is None:
+            messagebox.showinfo("Game files", "Choose the extracted game folder first.")
+            return
+        folder = self.game_root / "Bat"
+        scripts = sorted((path for path in folder.glob("*") if path.suffix.casefold() == ".bat"),
+                         key=lambda path: path.name.casefold())
+        if not scripts:
+            messagebox.showinfo("Debug scripts", "No retail Bat/*.bat scripts were found.")
+            return
+        window = tk.Toplevel(self)
+        window.title("Retail EDF 2017 debug scripts")
+        window.geometry("900x620")
+        window.configure(bg="#101923")
+        ttk.Label(window, text=f"{len(scripts)} original debug scripts (read-only; not EDF2027 console scripts)",
+                  font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=12, pady=12)
+        frame = ttk.Frame(window)
+        frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        names = tk.Listbox(frame, width=32, bg="#172632", fg="#e4f1f2",
+                           selectbackground="#177f91", exportselection=False)
+        names.pack(side="left", fill="y")
+        content = tk.Text(frame, bg="#172632", fg="#e4f1f2", font=("Consolas", 10),
+                          wrap="none", state="disabled")
+        content.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        for path in scripts:
+            names.insert("end", path.name)
+
+        def show(_: tk.Event | None = None) -> None:
+            selected = names.curselection()
+            if not selected:
+                return
+            path = scripts[selected[0]]
+            content.configure(state="normal")
+            content.delete("1.0", "end")
+            content.insert("1.0", path.read_text(encoding="utf-8", errors="replace"))
+            content.configure(state="disabled")
+
+        names.bind("<<ListboxSelect>>", show)
+        names.selection_set(0)
+        show()
+
+    def _map_position(self, index: int) -> tuple[float, float, float]:
+        return self._map_transform(index)[:3]
+
+    def _map_total(self) -> int:
+        return len(self.map_instances) + len(self.project.get("map_clones", []))
+
+    def _map_transform(self, index: int) -> tuple[float, float, float, float, float, float]:
+        if index >= len(self.map_instances):
+            return tuple(self.project["map_clones"][index - len(self.map_instances)]["transform"])
+        original = self.map_instances[index]
+        current = self.project.get("map_changes", {}).get(str(index))
+        if current is None:
+            return original.x, original.y, original.z, original.rx, original.ry, original.rz
+        if len(current) == 3:
+            return *current, original.rx, original.ry, original.rz
+        return tuple(current)
+
+    def _map_point(self, index: int) -> tuple[float, float]:
+        x, _, z = self._map_position(index)
+        return self._point(x, z)
+
+    def _select_map_at(self, x: float, y: float) -> None:
+        best = None
+        distance = 12**2
+        for index in range(self._map_total()):
+            px, py = self._map_point(index)
+            d = (px-x)**2 + (py-y)**2
+            if d < distance:
+                best, distance = index, d
+        if distance > 5**2 and self.footprints_var.get() and self.map_profiles:
+            wx, wz = self._world_raw(x, y)
+            smallest_area = float("inf")
+            removed = set(self.project.get("map_removed", []))
+            for index in range(self._map_total()):
+                if index in removed:
+                    continue
+                profile = self._profile_for(index)
+                if not profile or not point_in_profile(profile, self._map_transform(index), wx, wz):
+                    continue
+                bounds = profile.bounds
+                area = (bounds[3] - bounds[0]) * (bounds[5] - bounds[2])
+                if area < smallest_area:
+                    best, smallest_area = index, area
+        if best is None:
+            self.map_selected = None
+            self.map_selection.clear()
+            self.draw()
+        else:
+            self._select_map(best, keep_selection=best in self.map_selection)
+
+    def _select_map(self, index: int, center: bool = False, keep_selection: bool = False) -> None:
+        self.map_selected = index
+        if not keep_selection:
+            self.map_selection = {index}
+        self.object_id_var.set(str(index))
+        x, y, z, rx, ry, rz = self._map_transform(index)
+        self.x_var.set(str(x)); self.y_var.set(str(y)); self.z_var.set(str(z))
+        self.rx_var.set(str(rx)); self.ry_var.set(str(ry)); self.rz_var.set(str(rz))
+        if center:
+            self.scale = max(self.scale, 0.7)
+            self.origin = (self.canvas.winfo_width()/2 - x*self.scale,
+                           self.canvas.winfo_height()/2 + z*self.scale)
+        model = (self.map_models[index] if index < len(self.map_instances) else
+                 self.map_models[self.project["map_clones"][index - len(self.map_instances)]["source_index"]])
+        state = (" (new)" if index >= len(self.map_instances) else
+                 " (removed; Delete restores)" if index in self.project.get("map_removed", []) else "")
+        self.status_var.set(f"Map object #{index}: {model}{state}")
+        self.draw()
+
+    def go_to_object(self) -> None:
+        if not self.map_instances:
+            messagebox.showinfo("Open a map", "Open an extracted .xMap file first.")
+            return
+        try:
+            index = int(self.object_id_var.get())
+            if not 0 <= index < self._map_total():
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Invalid object", f"Enter an object number from 0 to {self._map_total()-1}.")
+            return
+        self.mode_var.set("Map objects")
+        self._select_map(index, center=True)
+
+    def duplicate_map_object(self) -> None:
+        if not self.map_instances or self.map_selected is None:
+            messagebox.showinfo("Duplicate object", "Open a map and select an object first.")
+            return
+        source_index = (self.map_selected if self.map_selected < len(self.map_instances) else
+                        self.project["map_clones"][self.map_selected - len(self.map_instances)]["source_index"])
+        if self.map_instances[source_index].extra != 0xFFFFFFFF:
+            messagebox.showerror("Cannot duplicate", "This object has linked metadata that is not supported yet.")
+            return
+        before = self._layout_snapshot()
+        transform = list(self._map_transform(self.map_selected))
+        transform[0] += 10
+        self.project.setdefault("map_clones", []).append(
+            {"source_index": source_index, "transform": transform})
+        self._record_layout(before)
+        self._select_map(self._map_total() - 1)
+        self.status_var.set(f"Duplicated {self.map_models[source_index]} as object #{self.map_selected}; drag to move.")
+
+    def stamp_map_object(self, px: float, py: float) -> None:
+        model = self.model_var.get()
+        source_index = self.safe_templates.get(model.casefold())
+        if source_index is None:
+            self.status_var.set("Choose a stampable model from Model; models with linked metadata cannot be stamped.")
+            return
+        before = self._layout_snapshot()
+        transform = list(self._map_transform(source_index))
+        transform[0], transform[2] = self._world(px, py)
+        self.project.setdefault("map_clones", []).append(
+            {"source_index": source_index, "transform": transform})
+        self._record_layout(before)
+        self._select_map(self._map_total() - 1)
+        self.status_var.set(f"Stamped {model} as object #{self.map_selected}. Click again to place another.")
+
+    def find_model(self) -> None:
+        model = self.model_var.get()
+        matches = [index for index, name in enumerate(self.map_models) if name == model]
+        if not matches:
+            return
+        next_index = next((index for index in matches if self.map_selected is None or index > self.map_selected),
+                          matches[0])
+        self.mode_var.set("Map objects")
+        self._select_map(next_index, center=True)
+        stamp = "Stamp available" if model.casefold() in self.safe_templates else "Stamp unavailable (linked metadata)"
+        self.status_var.set(f"{model}: object #{next_index} of {len(matches)} matches. {stamp}. Find next to cycle.")
+
+    def revert_map_moves(self) -> None:
+        originals = [index for index in self.map_selection if index < len(self.map_instances)]
+        if not originals:
+            return
+        before = self._layout_snapshot()
+        for index in originals:
+            self.project.setdefault("map_changes", {}).pop(str(index), None)
+        self._record_layout(before)
+        if self.map_selected is not None:
+            self._select_map(self.map_selected)
+        self.status_var.set(f"Reverted moves on {len(originals)} original objects.")
+
+    def _attach_xmap(self, source: Path) -> None:
+        data, _ = read_xmap(source)
+        found = xmap_instances(data)
+        models = instance_models(data)
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected = self.project.get("map_sha256")
+        if expected and expected != digest:
+            raise ValueError("This project was made for a different source .xMap file")
+        if any(int(index) >= len(found) for index in self.project.get("map_changes", {})):
+            raise ValueError("This project refers to objects outside the selected .xMap")
+        if any(clone["source_index"] >= len(found) or found[clone["source_index"]].extra != 0xFFFFFFFF
+               for clone in self.project.get("map_clones", [])):
+            raise ValueError("This project contains a clone with an invalid or unsupported source object")
+        if any(index >= len(found) or found[index].extra != 0xFFFFFFFF
+               for index in self.project.get("map_removed", [])):
+            raise ValueError("This project contains an invalid or unsupported removal")
+        self.map_source, self.map_data, self.map_instances = source, data, found
+        self.map_models = models
+        self.safe_templates = {}
+        for index, instance in enumerate(found):
+            if instance.extra == 0xFFFFFFFF:
+                self.safe_templates.setdefault(models[index].casefold(), index)
+        self.map_profiles = {}
+        self.model_choice.configure(values=sorted(set(models), key=str.casefold))
+        self.model_var.set("")
+        self.map_selected = None
+        self.map_selection.clear()
+        self.project["map_asset"] = f"{source.parent.name}/{source.name}"
+        self.project["map_sha256"] = digest
+        self.project["map_source_path"] = str(source.resolve())
+        self.mode_var.set("Map objects")
+        self.fit()
+        self.status_var.set(f"Loaded {len(found)} map objects from {source.name}")
+        self._start_bounds_load(source)
+
+    def _start_bounds_load(self, source: Path) -> None:
+        self._bounds_request += 1
+        request = self._bounds_request
+        companion = source.with_suffix(".xRes")
+        if not companion.is_file():
+            self._bounds_loading = False
+            self.status_var.set("Map objects loaded. Open the extracted .xMap beside its .xRes for model footprints.")
+            return
+        self._bounds_loading = True
+        self.status_var.set("Reading model footprints from .xRes in the background…")
+
+        def worker() -> None:
+            try:
+                result = load_map_model_profiles(companion)
+                self._bounds_queue.put((request, result, None))
+            except (OSError, ValueError) as error:
+                self._bounds_queue.put((request, None, str(error)))
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(150, self._poll_bounds)
+
+    def _poll_bounds(self) -> None:
+        while not self._bounds_queue.empty():
+            request, bounds, error = self._bounds_queue.get_nowait()
+            if request != self._bounds_request:
+                continue
+            self._bounds_loading = False
+            if error:
+                self.status_var.set(f"Model footprints unavailable: {error}")
+            else:
+                self.map_profiles = bounds
+                found = len({model.casefold() for model in self.map_models} & bounds.keys())
+                self.status_var.set(f"Loaded model footprints for {found} map models.")
+                self.draw()
+        if self._bounds_loading:
+            self.after(150, self._poll_bounds)
+
+    def open_xmap(self) -> None:
+        chosen = filedialog.askopenfilename(title="Choose an extracted .xMap file",
+                                             filetypes=[("EDF map", "*.xMap"), ("All files", "*")])
+        if not chosen:
+            return
+        try:
+            self._attach_xmap(Path(chosen))
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot open map", str(error))
+
+    def export_map(self) -> None:
+        if not self.map_source:
+            messagebox.showinfo("Open a map", "Open an extracted .xMap file first.")
+            return
+        changes = {int(key): tuple(value) for key, value in self.project.get("map_changes", {}).items()}
+        clones = [(clone["source_index"], tuple(clone["transform"]))
+                  for clone in self.project.get("map_clones", [])]
+        removed = set(self.project.get("map_removed", []))
+        if not changes and not clones and not removed:
+            messagebox.showinfo("No map edits", "Move, duplicate, or remove a map object first.")
+            return
+        chosen = filedialog.asksaveasfilename(title="Export to mod/assets/MapXX/MapXX.xMap",
+                                               initialfile=self.map_source.name,
+                                               defaultextension=".xMap",
+                                               filetypes=[("EDF map", "*.xMap")])
+        if not chosen:
+            return
+        try:
+            validate_project(self.project)
+            export_patch(self.map_source, Path(chosen), changes, clones, removed)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot export map", str(error)); return
+        self.status_var.set(f"Exported {len(changes)} moves, {len(clones)} new and {len(removed)} removed objects to {chosen}")
+
+    def build_mod(self) -> None:
+        self._sync_project()
+        parent = filedialog.askdirectory(title="Choose parent folder for the new mod")
+        if not parent:
+            return
+        default_id = "".join(char if char.isalnum() and char.isascii() else "-"
+                             for char in self.project["name"].lower()).strip("-") or "new-mod"
+        mod_id = simpledialog.askstring("Mod ID", "Mod ID (lowercase letters, numbers, - . _)",
+                                        initialvalue=default_id, parent=self)
+        if not mod_id:
+            return
+        try:
+            output = build_project_mod(self.project, Path(parent) / mod_id, mod_id, self.map_source)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot build mod", str(error)); return
+        self.status_var.set(f"Built mod pack: {output}")
+        messagebox.showinfo("Mod built", f"Created {output}\nUse tools/mods.py to stage or launch it.")
+
+    def open_mod_loader(self) -> None:
+        from mod_loader_ui import ModLoader
+        ModLoader(self, self.game_root)
+
+
+if __name__ == "__main__":
+    MapEditor().mainloop()

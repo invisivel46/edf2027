@@ -59,6 +59,9 @@ struct Runner {
   bool wait_mission = false;
   uint64_t mission_deadline = 0;    // absolute tick; 0 = no timeout
   uint32_t mission_settle = 0;      // ticks to wait after the mission is detected
+  bool wait_near = false;
+  float near_x = 0, near_z = 0, near_radius = 0;
+  uint64_t near_deadline = 0;        // 0 = no timeout
   uint32_t execs = 0;               // nested exec count (loop guard)
 };
 
@@ -165,5 +168,8 @@ void AddEngineTick(EngineTick tick);
 // console_game.cpp: registers the game commands and reports whether a mission is running.
 void RegisterGameCommands(Registry& registry);
 bool GameInMission(EngineFrame& frame);
+bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius);
+// Most recently loaded Mission/M### folder, observed at the retail file-open wrapper.
+int CurrentMissionId();
 
 }  // namespace edf::console

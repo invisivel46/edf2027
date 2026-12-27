@@ -1,0 +1,256 @@
+"""Desktop mod loader for EDF2027. Run: python tools/mod_loader_ui.py"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from game_launch import launch_game
+from lan_session import LanHostSession, join_command, lan_address, launch_lan_host
+from mod_manager import Mod, combine_scripts, discover_mods, preview_assets, resolve_selected_mods, stage_mods
+
+
+class ModLoader(tk.Toplevel):
+    def __init__(self, parent: tk.Misc, game_root: Path | None = None) -> None:
+        super().__init__(parent)
+        self.title("EDF2027 Mod Loader")
+        self.geometry("850x620")
+        self.minsize(680, 480)
+        self.game_var = tk.StringVar(value=str(game_root or ""))
+        self.mods_var = tk.StringVar()
+        self.exe_var = tk.StringVar()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.output_var = tk.StringVar(value=str(Path.home() / "AppData" / "Local" /
+                                            "edf2027" / "mod_staging" / stamp))
+        self.status_var = tk.StringVar(value="Choose your game folder and a mods folder.")
+        self.mods: list[Mod] = []
+        self.enabled: set[str] = set()
+        self.busy = False
+        self.lan_session: LanHostSession | None = None
+        self._build()
+
+    def _build(self) -> None:
+        frame = ttk.Frame(self, padding=12)
+        frame.pack(fill="both", expand=True)
+        for row, (label, var, folder) in enumerate((
+            ("Extracted game", self.game_var, True),
+            ("Mods folder", self.mods_var, True),
+            ("EDF2027 executable", self.exe_var, False),
+            ("Fresh output folder", self.output_var, True),
+        )):
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=5)
+            ttk.Entry(frame, textvariable=var).grid(row=row, column=1, sticky="ew", padx=8)
+            ttk.Button(frame, text="Browse", command=lambda v=var, f=folder: self._browse(v, f)).grid(
+                row=row, column=2)
+        frame.columnconfigure(1, weight=1)
+        ttk.Button(frame, text="Scan mods", command=self.scan).grid(row=4, column=0, sticky="w", pady=(12, 6))
+        ttk.Label(frame, text="Double click a mod to enable it. Later mods win asset conflicts.").grid(
+            row=4, column=1, sticky="w")
+        self.tree = ttk.Treeview(frame, columns=("on", "id", "name", "version", "requires"),
+                                 show="headings", selectmode="browse")
+        for column, title, width in (("on", "On", 55), ("id", "ID", 150),
+                                     ("name", "Name", 210), ("version", "Version", 75),
+                                     ("requires", "Requires", 210)):
+            self.tree.heading(column, text=title)
+            self.tree.column(column, width=width, stretch=column in ("name", "requires"))
+        self.tree.grid(row=5, column=0, columnspan=3, sticky="nsew")
+        self.tree.bind("<Double-1>", self.toggle)
+        frame.rowconfigure(5, weight=1)
+        controls = ttk.Frame(frame)
+        controls.grid(row=6, column=0, columnspan=3, sticky="ew", pady=10)
+        for label, action in (("Enable / disable", self.toggle), ("Move up", lambda: self.move(-1)),
+                              ("Move down", lambda: self.move(1)), ("Preview", self.preview),
+                              ("Stage", lambda: self.run(False)),
+                              ("Stage and launch", lambda: self.run(True)),
+                              ("Host LAN co-op", lambda: self.run(True, lan=True))):
+            ttk.Button(controls, text=label, command=action).pack(side="left", padx=(0, 7))
+        ttk.Label(frame, textvariable=self.status_var, wraplength=760).grid(
+            row=7, column=0, columnspan=3, sticky="w")
+
+    def _browse(self, variable: tk.StringVar, folder: bool) -> None:
+        if variable is self.output_var:
+            parent = filedialog.askdirectory(title="Choose parent folder for fresh staging output")
+            if parent:
+                variable.set(str(Path(parent) / datetime.now().strftime("edf2027-%Y%m%d-%H%M%S")))
+            return
+        chosen = filedialog.askdirectory() if folder else filedialog.askopenfilename(
+            filetypes=[("EDF2027 executable", "*.exe"), ("All files", "*")])
+        if chosen:
+            variable.set(chosen)
+            if variable is self.mods_var:
+                self.scan()
+
+    def scan(self) -> None:
+        try:
+            self.mods = discover_mods(Path(self.mods_var.get()))
+            resolve_selected_mods(self.mods, [])  # check duplicate IDs before displaying
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot scan mods", str(error), parent=self)
+            return
+        self.enabled.intersection_update({mod.id for mod in self.mods})
+        self.refresh()
+        self.status_var.set(f"Found {len(self.mods)} mod packs")
+
+    def refresh(self) -> None:
+        selected = self.tree.selection()
+        self.tree.delete(*self.tree.get_children())
+        try:
+            effective = {mod.id for mod in resolve_selected_mods(
+                self.mods, [mod.id for mod in self.mods if mod.id in self.enabled])}
+        except ValueError:
+            effective = self.enabled
+        for mod in self.mods:
+            self.tree.insert("", "end", iid=mod.id, values=(
+                "On" if mod.id in self.enabled else "Auto" if mod.id in effective else "",
+                mod.id, mod.name,
+                mod.version, ", ".join(mod.requires)))
+        if selected and self.tree.exists(selected[0]):
+            self.tree.selection_set(selected[0])
+
+    def toggle(self, _event: tk.Event | None = None) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        mod_id = selected[0]
+        try:
+            effective = {mod.id for mod in resolve_selected_mods(self.mods, list(self.enabled))}
+        except ValueError:
+            effective = self.enabled
+        if mod_id in effective:
+            removed = {mod_id}
+            while True:
+                dependents = {mod.id for mod in self.mods if mod.id in self.enabled and
+                              any(required in removed for required in mod.requires)}
+                if dependents <= removed:
+                    break
+                removed.update(dependents)
+            self.enabled.difference_update(removed)
+        else:
+            self.enabled.add(mod_id)
+        self.refresh()
+
+    def preview(self) -> None:
+        try:
+            ordered = resolve_selected_mods(
+                self.mods, [mod.id for mod in self.mods if mod.id in self.enabled])
+            if not ordered:
+                raise ValueError("enable at least one mod")
+            overrides, conflicts = preview_assets(ordered)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot preview mods", str(error), parent=self)
+            return
+        report = ("Load order: " + " → ".join(mod.id for mod in ordered) +
+                  f"\n\n{overrides} distinct asset overrides; {len(conflicts)} conflicts.\n" +
+                  f"Full game copy will be staged at:\n{self.output_var.get()}")
+        if conflicts:
+            report += "\n\nLater pack wins for:\n" + "\n".join(conflicts[:25])
+            if len(conflicts) > 25:
+                report += f"\n...and {len(conflicts) - 25} more"
+        messagebox.showinfo("Mod stage preview", report, parent=self)
+
+    def move(self, direction: int) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        index = next((i for i, mod in enumerate(self.mods) if mod.id == selected[0]), -1)
+        other = index + direction
+        if index < 0 or not 0 <= other < len(self.mods):
+            return
+        self.mods[index], self.mods[other] = self.mods[other], self.mods[index]
+        self.refresh()
+
+    def run(self, launch: bool, lan: bool = False) -> None:
+        if self.busy:
+            return
+        if lan and self.lan_session and self.lan_session.process.poll() is None:
+            messagebox.showinfo("LAN host already running", "A LAN co-op session is already running.", parent=self)
+            return
+        game, output = Path(self.game_var.get()), Path(self.output_var.get())
+        selected_ids = [mod.id for mod in self.mods if mod.id in self.enabled]
+        if not selected_ids and not lan:
+            messagebox.showerror("No mods selected", "Enable at least one mod.", parent=self)
+            return
+        if lan and not selected_ids and not (game / "default.xex").is_file():
+            messagebox.showerror("No game files", "Choose an extracted game folder with default.xex.", parent=self)
+            return
+        exe = Path(self.exe_var.get()) if self.exe_var.get() else None
+        if launch and (exe is None or not exe.is_file()):
+            messagebox.showerror("No game executable", "Choose edf2027.exe before launching.", parent=self)
+            return
+        try:
+            ordered = resolve_selected_mods(self.mods, selected_ids)
+            startup = combine_scripts(ordered, "startup")
+            mission = combine_scripts(ordered, "mission")
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot load mods", str(error), parent=self)
+            return
+        self.busy = True
+        self.status_var.set("Preparing the LAN host and selected mods. This may take several minutes...")
+
+        def worker() -> None:
+            try:
+                if ordered:
+                    originals, overrides, conflicts = stage_mods(game, ordered, output)
+                    data_root = output
+                else:
+                    originals, overrides, conflicts = 0, 0, []
+                    data_root = game
+                session = None
+                if launch:
+                    paths = {"game_data_root": data_root}
+                    for name, script in (("startup", startup), ("mission", mission)):
+                        if script:
+                            path = output.with_name(output.name + f".{name}.cfg")
+                            path.write_text(script, encoding="utf-8")
+                            flag = "edf_exec" if name == "startup" else "edf_exec_mission"
+                            paths[flag] = path
+                    if lan:
+                        session = launch_lan_host(exe, paths)
+                    else:
+                        launch_game(exe, paths)
+                message = (f"{'Launched' if launch else 'Staged'} {len(ordered)} mods; "
+                           f"{originals} game files, {overrides} overrides, {len(conflicts)} conflicts. "
+                           f"Game files: {data_root}")
+                self.after(0, lambda session=session: self._finish(message, None, session))
+            except (OSError, ValueError) as error:
+                self.after(0, lambda error=error: self._finish("", str(error), None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish(self, message: str, error: str | None, session: LanHostSession | None) -> None:
+        self.busy = False
+        if error:
+            self.status_var.set(f"Failed: {error}")
+            messagebox.showerror("Mod loading failed", error, parent=self)
+        else:
+            self.status_var.set(message)
+            if session:
+                self.lan_session = session
+                command = join_command(lan_address(), session.token, session.pad_port, session.video_port)
+                self.clipboard_clear()
+                self.clipboard_append(command)
+                self.status_var.set(message + " LAN join command copied to clipboard.")
+                def watch() -> None:
+                    session.process.wait()
+                    session.stop_video()
+                    try:
+                        self.after(0, lambda: self.status_var.set("LAN session ended; video host stopped."))
+                    except RuntimeError:
+                        pass
+
+                threading.Thread(target=watch, daemon=False).start()
+                messagebox.showinfo("LAN co-op host ready",
+                                    "On the second PC, connect a controller and run:\n\n" + command +
+                                    "\n\nCheck the host IP if this PC has multiple networks. "
+                                    "Keep the host game running during play.", parent=self)
+
+
+if __name__ == "__main__":
+    app = tk.Tk()
+    app.withdraw()
+    loader = ModLoader(app)
+    loader.protocol("WM_DELETE_WINDOW", app.destroy)
+    app.mainloop()

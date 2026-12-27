@@ -1,0 +1,33 @@
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+from map_selection import move_transforms, script_objects, script_zones, select_rectangle
+
+
+def test_rectangle_selects_the_same_objects_in_either_drag_direction():
+    points = [(0, 0), (10, 20), (20, 10), (30, 30)]
+    assert select_rectangle(points, (0, 0, 20, 20)) == {0, 1, 2}
+    assert select_rectangle(points, (20, 20, 0, 0)) == {0, 1, 2}
+
+
+def test_group_move_preserves_height_and_rotation():
+    transforms = {2: (10, 4, 20, 1, 2, 3), 7: (-5, 0, 8, 0, 90, 0)}
+    assert move_transforms(transforms, 15, -10) == {
+        2: [25, 4, 10, 1, 2, 3],
+        7: [10, 0, -2, 0, 90, 0],
+    }
+
+
+def test_waitnear_zones_only_include_valid_commands():
+    assert script_zones("// waitnear 1 2 3\nwaitnear 10 -20 30 5s\nwaitnear nan 0 10\n") == [
+        (10, -20, 30)
+    ]
+
+
+def test_place_objects_preview_only_finite_commands():
+    assert script_objects("// place rock 1 2 3\nplace tank 10 0 -20 90\n"
+                          "place rock nan 0 5\nplace soldier 4 2 8\n") == [
+        ("tank", 10, -20), ("soldier", 4, 8)
+    ]

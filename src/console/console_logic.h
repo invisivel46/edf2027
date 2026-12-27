@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
@@ -117,6 +118,16 @@ inline std::vector<std::string> ParseScript(std::string_view text) {
     begin = end + 1;
   }
   return commands;
+}
+
+// When a pack's mission guard fails, leave the next pack's boundary in place.
+// A standalone script has no boundary and is stopped completely.
+inline void SkipToNextMod(std::deque<std::string>& queue) {
+  while (!queue.empty()) {
+    const auto words = Tokenize(queue.front());
+    if (!words.empty() && Lower(words.front()) == "modbegin") break;
+    queue.pop_front();
+  }
 }
 
 // ---- Numbers and durations -------------------------------------------------------------

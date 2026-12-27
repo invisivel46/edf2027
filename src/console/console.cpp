@@ -2,6 +2,7 @@
 #include "console.h"
 
 #include <rex/cvar.h>
+#include <rex/hook.h>
 #include <rex/logging.h>
 #include <SDL3/SDL_filesystem.h>
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <iterator>
 #include <sstream>
 #include "console_hook.h"
+#include "mission_identity.h"
 #include "scripted_input_logic.h"
 
 REXCVAR_DEFINE_STRING(edf_exec, "", "EDF2027",
@@ -24,6 +26,7 @@ REXCVAR_DEFINE_BOOL(edf_console_log, true, "EDF2027",
 
 namespace edf::console {
 namespace {
+std::atomic<int> current_mission_id{0};
 std::vector<EngineTick>& EngineTicks() {
   static std::vector<EngineTick> ticks;
   return ticks;
@@ -53,6 +56,13 @@ std::optional<std::filesystem::path> FindScript(std::string_view name) {
   return std::nullopt;
 }
 }  // namespace
+
+int CurrentMissionId() { return current_mission_id.load(std::memory_order_relaxed); }
+void ObserveMissionPath(std::string_view path) {
+  const int id = edf::MissionFromPath(path);
+  if (id && current_mission_id.exchange(id, std::memory_order_relaxed) != id)
+    REXLOG_INFO("Console: loaded mission {} from {}", edf::MissionLabel(id), path);
+}
 
 void AddEngineTick(EngineTick tick) { EngineTicks().push_back(std::move(tick)); }
 
@@ -162,7 +172,7 @@ bool Service::NeedsEngine(const std::string& line, int depth) {
     const auto words = Tokenize(command);
     if (words.empty()) continue;
     const auto name = Lower(words.front());
-    if (name == "wait" || name == "waitmission") return true;
+    if (name == "wait" || name == "waitmission" || name == "waitnear") return true;
     std::lock_guard lock(mutex_);
     if (const auto* cmd = registry_.Find(name); cmd && (cmd->flags & kEngine)) return true;
   }
@@ -349,6 +359,19 @@ void Service::PumpRunners(ExecContext& base_ctx) {
         }
         break;
       }
+      if (runner->wait_near) {
+        if (in_mission && GamePlayerNear(*base_ctx.frame, runner->near_x, runner->near_z, runner->near_radius)) {
+          runner->wait_near = false;
+          Print(Severity::kInfo, "waitnear: player entered area at tick " + std::to_string(tick));
+          continue;
+        }
+        if (runner->near_deadline && tick >= runner->near_deadline) {
+          runner->wait_near = false;
+          Print(Severity::kWarn, "waitnear: timed out at tick " + std::to_string(tick) + "; continuing");
+          continue;
+        }
+        break;
+      }
       std::string command;
       {
         std::lock_guard lock(mutex_);
@@ -364,7 +387,7 @@ void Service::PumpRunners(ExecContext& base_ctx) {
   }
   std::lock_guard lock(mutex_);
   std::erase_if(runners_, [&](const std::unique_ptr<Runner>& runner) {
-    return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission;
+    return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission && !runner->wait_near;
   });
 }
 
@@ -502,6 +525,29 @@ void Service::RegisterBuiltins() {
            if (!ctx.runner || !ctx.frame) { in.Error("wait: only in a script or a line (wait 60; spawn ant)"); return; }
            ctx.runner->wait_until = ctx.frame->tick + *ParseDuration(in.str(0));
          }});
+  r.Add({.name = "mission", .usage = "mission", .help = "Show the currently loaded retail mission id",
+         .flags = kEngine, .handler = [](Invocation& in) {
+           in.Print("mission: " + edf::MissionLabel(CurrentMissionId()));
+         }});
+  r.Add({.name = "modbegin", .usage = "modbegin <id>",
+         .help = "Mark the start of a mod pack script in a combined loader script",
+         .args = {{.name = "id", .type = ArgType::String}},
+         .handler = [](Invocation& in) { in.Print("modbegin: " + in.str(0)); }});
+  r.Add({.name = "requiremission", .usage = "requiremission M###",
+         .help = "Skip this mod block, or the rest of a standalone script, unless the loaded mission matches",
+         .args = {{.name = "mission", .type = ArgType::String}},
+         .flags = kEngine, .handler = [this, host](Invocation& in) {
+           auto& ctx = host(in);
+           if (!ctx.runner) { in.Error("requiremission: only in a script"); return; }
+           const int expected = edf::ParseMissionLabel(in.str(0));
+           const int actual = CurrentMissionId();
+           if (!expected || expected != actual) {
+             in.Print("requiremission: skipping " + edf::MissionLabel(expected) +
+                      " script in " + edf::MissionLabel(actual));
+             std::lock_guard lock(mutex_);
+             SkipToNextMod(ctx.runner->queue);
+           }
+         }});
   r.Add({.name = "waitmission", .usage = "waitmission [timeout] [settle]",
          .help = "Pause this script until a mission is running (player present), then `settle` more (default 2s)",
          .args = {{.name = "timeout", .type = ArgType::Duration, .optional = true},
@@ -513,6 +559,22 @@ void Service::RegisterBuiltins() {
            const uint64_t timeout = in.has(0) ? *ParseDuration(in.str(0)) : 0;
            ctx.runner->mission_deadline = timeout ? ctx.frame->tick + timeout : 0;
            ctx.runner->mission_settle = uint32_t(in.has(1) ? *ParseDuration(in.str(1)) : 120);
+         }});
+  r.Add({.name = "waitnear", .usage = "waitnear <x> <z> <radius> [timeout]",
+         .help = "Pause this script until player 1 enters an X/Z area, then continue (0 timeout waits forever)",
+         .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "radius", .type = ArgType::Float, .min = 0.1, .max = 100000},
+                  {.name = "timeout", .type = ArgType::Duration, .optional = true, .max = 60.0 * 3600}},
+         .handler = [host](Invocation& in) {
+           auto& ctx = host(in);
+           if (!ctx.runner || !ctx.frame) { in.Error("waitnear: only in a script"); return; }
+           ctx.runner->wait_near = true;
+           ctx.runner->near_x = float(in.number(0));
+           ctx.runner->near_z = float(in.number(1));
+           ctx.runner->near_radius = float(in.number(2));
+           const uint64_t timeout = in.has(3) ? *ParseDuration(in.str(3)) : 0;
+           ctx.runner->near_deadline = timeout ? ctx.frame->tick + timeout : 0;
          }});
   r.Add({.name = "at", .usage = "at <time> <command...>",
          .help = "Run a command at a scripted-pad game-clock time (ticks, Ns or Nms, as input scripts)",
@@ -593,6 +655,7 @@ void Service::RegisterBuiltins() {
            for (const auto& runner : runners_)
              in.Print("  " + runner->source + ": " + std::to_string(runner->queue.size()) + " queued" +
                       (runner->wait_mission ? ", waiting for a mission" : "") +
+                      (runner->wait_near ? ", waiting for player area" : "") +
                       (runner->wait_until > tick_ ? ", waiting until tick " + std::to_string(runner->wait_until) : ""));
            for (const auto& [tick, entry] : at_) in.Print("  at " + std::to_string(tick) + ": " + entry.first);
            if (runners_.empty() && at_.empty()) in.Print("nothing running");
@@ -607,6 +670,7 @@ void Service::RegisterBuiltins() {
              stopped += runner->queue.size();
              runner->queue.clear();
              runner->wait_mission = false;
+             runner->wait_near = false;
              runner->wait_until = 0;
            }
            stopped += at_.size();
@@ -630,3 +694,17 @@ void Service::RegisterBuiltins() {
 }
 
 }  // namespace edf::console
+
+// The retail game file-open wrapper accepts an ANSI guest path in r3. Mission
+// loads carry a Mission/M### component; record that before the player appears.
+REX_EXTERN(__imp__sub_8212EAC0);
+REX_HOOK_RAW(sub_8212EAC0) {
+  const uint32_t address = ctx.r3.u32;
+  if (address >= 0x10000) {
+    const char* path = reinterpret_cast<const char*>(base + address);
+    size_t length = 0;
+    while (length < 260 && path[length]) ++length;
+    if (length < 260) edf::console::ObserveMissionPath(std::string_view(path, length));
+  }
+  __imp__sub_8212EAC0(ctx, base);
+}

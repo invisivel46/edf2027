@@ -29,6 +29,14 @@ should work too.
   with the stock translation, with identical results.
 - **In-game console:** spawn hundreds of enemies, collapse buildings, run
   scripts ([docs/console.md](docs/console.md)).
+- **Map Lab prototype:** place timed enemy waves, preview city model footprints,
+  move, duplicate and remove map objects, inspect retail debug scripts, and
+  load multiple asset replacement mods. Includes a
+  [City Ambush demo](docs/city-demo.md) and an in-game menu
+  ([docs/map-modding.md](docs/map-modding.md)).
+- **LAN co-op prototype:** the mod loader can host a session with remote player 2
+  controller input and host-window video streaming. The rebuilt game passed a local Mission 1 network-input
+  smoke test ([docs/lan-coop.md](docs/lan-coop.md)).
 - **Low input latency:** median input-to-photon 18 ms instead of 42 ms.
 - **AMD FSR 3.1** anti-aliasing, **any resolution and aspect ratio** (21:9 and
   32:9 Hor+, HUD kept in 16:9).
