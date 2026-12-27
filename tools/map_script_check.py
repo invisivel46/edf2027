@@ -133,6 +133,12 @@ def _check(words: list[str]) -> str | None:
     elif name == "waitmission":
         if len(args) > 2 or not all(_duration(value, 1e12) for value in args):
             return "waitmission takes optional timeout and settle durations"
+    elif name == "waitclear":
+        if len(args) > 2 or (args and (not re.fullmatch(r"\+?[0-9]+", args[0]) or
+                                       not 0 <= int(args[0]) <= 100000)):
+            return "waitclear takes a max remaining invader count from 0 to 100000"
+        if len(args) == 2 and not _duration(args[1], 216000):
+            return "waitclear timeout must be at most 3600 seconds"
     elif name == "requiremission":
         if len(args) != 1 or not re.fullmatch(r"M(?!000)[0-9]{3}", args[0], re.IGNORECASE):
             return "requiremission needs one retail M### mission ID"

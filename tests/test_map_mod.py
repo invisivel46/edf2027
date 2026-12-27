@@ -22,6 +22,21 @@ class MapModTests(unittest.TestCase):
         self.assertIn("wait 5s", script)
         self.assertTrue(script.endswith("god on\n"))
 
+    def test_wave_can_wait_for_invaders_to_clear(self):
+        project = validate_project({
+            "format": "edf2027-map-v1", "name": "Clear gate", "mission": "M202",
+            "spawns": [{"type": "ant", "count": 2, "x": 0, "y": 0, "z": 0},
+                       {"type": "spider", "count": 1, "x": 10, "y": 0, "z": 0,
+                        "delay": 5, "wait_clear": True, "clear_max_remaining": 1,
+                        "clear_timeout": 30}],
+        })
+        script = compile_script(project)
+        self.assertIn("spawn ant 2 0 0 0\nwait 5s\nwaitclear 1 30s\n"
+                      "spawn spider 1 10 0 0", script)
+        project["spawns"][1]["clear_max_remaining"] = -1
+        with self.assertRaisesRegex(ValueError, "clear_max_remaining"):
+            validate_project(project)
+
     def test_staging_keeps_original_and_applies_override(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

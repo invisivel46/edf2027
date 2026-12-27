@@ -24,6 +24,16 @@ to retime it, choose a 60- to 3600-second range, and change the time zoom or
 one-second snap. The compiler reorders timed waves by their new delays; Map Lab
 Undo and Redo restore timing changes. Use **Refresh** after editing the same
 wave in the main inspector. Freeform script commands stay in the text field.
+For a wave that should start after the current fight, select it and enable
+**Wait for invaders before wave**. Set the maximum number of live invaders and
+an optional timeout (0 waits indefinitely). Map Lab inserts `waitclear` before
+that wave's `spawn` command. The time marker is the earliest start; clearing
+enemies can move this and subsequent waves later. The game counts all live
+invaders in the mission, including retail enemies.
+In a rebuilt Mission 1 run, a script spawned two ants, held at `waitclear 0`,
+and resumed only after the live invader list was emptied at tick 5854. The
+local diagnostic log is
+`out/native-bridge-run/binding-validation-20261227-082004-5d39ff53/game.log`.
 For location-triggered events, enter X and Z in the inspector and choose
 **Insert zone**. It adds `waitnear X Z radius` at the script cursor; put a
 `spawn` or other console command on the following line. The canvas previews

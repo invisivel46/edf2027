@@ -48,6 +48,15 @@ def validate_project(data: dict) -> dict:
         delay = item.get("delay", 0)
         if type(delay) not in (int, float) or not 0 <= delay <= 3600:
             raise ValueError(f"Spawn {i}: delay must be 0..3600 seconds")
+        if "wait_clear" in item and type(item["wait_clear"]) is not bool:
+            raise ValueError(f"Spawn {i}: wait_clear must be true or false")
+        if item.get("wait_clear", False):
+            remaining = item.get("clear_max_remaining", 0)
+            timeout = item.get("clear_timeout", 0)
+            if type(remaining) is not int or not 0 <= remaining <= 100000:
+                raise ValueError(f"Spawn {i}: clear_max_remaining must be 0..100000")
+            if type(timeout) not in (int, float) or not 0 <= timeout <= 3600:
+                raise ValueError(f"Spawn {i}: clear_timeout must be 0..3600 seconds")
     script = data.get("script", "")
     if not isinstance(script, str):
         raise ValueError("Script must be text")
@@ -180,6 +189,10 @@ def compile_script(project: dict) -> str:
         if delay > elapsed:
             lines.append(f"wait {delay - elapsed:g}s")
             elapsed = delay
+        if item.get("wait_clear", False):
+            remaining = item.get("clear_max_remaining", 0)
+            timeout = item.get("clear_timeout", 0)
+            lines.append(f"waitclear {remaining}" + (f" {timeout:g}s" if timeout else ""))
         lines.append(
             f"spawn {item['type']} {item['count']} "
             f"{item['x']:g} {item['y']:g} {item['z']:g}"

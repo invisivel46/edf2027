@@ -62,6 +62,10 @@ struct Runner {
   bool wait_near = false;
   float near_x = 0, near_z = 0, near_radius = 0;
   uint64_t near_deadline = 0;        // 0 = no timeout
+  bool wait_clear = false;
+  int clear_max_remaining = 0;
+  uint64_t clear_ready_tick = 0;     // let a preceding spawn job run first
+  uint64_t clear_deadline = 0;       // 0 = no timeout
   uint32_t execs = 0;               // nested exec count (loop guard)
 };
 
@@ -169,6 +173,7 @@ void AddEngineTick(EngineTick tick);
 void RegisterGameCommands(Registry& registry);
 bool GameInMission(EngineFrame& frame);
 bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius);
+int GameEnemyCount(EngineFrame& frame);
 // Most recently loaded Mission/M### folder, observed at the retail file-open wrapper.
 int CurrentMissionId();
 

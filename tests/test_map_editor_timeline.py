@@ -26,6 +26,13 @@ def test_dragging_wave_retimes_script_and_undo_restores_it():
                                     {"type": "spider", "count": 1, "x": 10, "y": 0,
                                      "z": 0, "delay": 10}]
         editor.refresh_tree()
+        editor.select(1)
+        editor.wait_clear_var.set(True)
+        editor.clear_max_var.set("2")
+        editor.clear_timeout_var.set("20")
+        editor.apply()
+        assert editor.project["spawns"][1]["wait_clear"] is True
+        assert "waitclear 2 20s\nspawn spider" in compile_script(editor.project)
         timeline = editor.open_wave_timeline()
         editor.update()
         canvas = timeline.canvas

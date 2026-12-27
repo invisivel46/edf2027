@@ -8,7 +8,7 @@ from map_script_check import ScriptIssue, check_script
 
 
 def test_map_demo_commands_check_clean():
-    script = ("// City wave\nwait 5s; waitnear 340 -150 25 30s\n"
+    script = ("// City wave\nwait 5s; waitnear 340 -150 25 30s; waitclear 2 10s\n"
               "spawn ant 2 340 0 -150 # street wave\nplace tank 350 0 -145 90\n"
               "echo custom command remains available\n")
     assert check_script(script) == []
@@ -40,6 +40,8 @@ def test_nonfinite_coordinates_and_excessive_wait_are_rejected():
     ("requiremission M000", "retail M###"),
     ("requiremission M202 extra", "retail M###"),
     ("waitmission 5s -1s", "timeout and settle"),
+    ("waitclear -1", "max remaining"),
+    ("waitclear 0 3601s", "timeout"),
     ("teleport 1 2", "teleport needs"),
     ("teleport nan 0 0", "teleport needs"),
     ("god maybe", "optional on or off"),

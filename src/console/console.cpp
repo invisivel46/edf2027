@@ -172,7 +172,7 @@ bool Service::NeedsEngine(const std::string& line, int depth) {
     const auto words = Tokenize(command);
     if (words.empty()) continue;
     const auto name = Lower(words.front());
-    if (name == "wait" || name == "waitmission" || name == "waitnear") return true;
+    if (name == "wait" || name == "waitmission" || name == "waitnear" || name == "waitclear") return true;
     std::lock_guard lock(mutex_);
     if (const auto* cmd = registry_.Find(name); cmd && (cmd->flags & kEngine)) return true;
   }
@@ -372,6 +372,23 @@ void Service::PumpRunners(ExecContext& base_ctx) {
         }
         break;
       }
+      if (runner->wait_clear) {
+        if (in_mission && tick >= runner->clear_ready_tick) {
+          const int remaining = GameEnemyCount(*base_ctx.frame);
+          if (remaining <= runner->clear_max_remaining) {
+            runner->wait_clear = false;
+            Print(Severity::kInfo, "waitclear: " + std::to_string(remaining) +
+                                       " invaders remain at tick " + std::to_string(tick));
+            continue;
+          }
+        }
+        if (runner->clear_deadline && tick >= runner->clear_deadline) {
+          runner->wait_clear = false;
+          Print(Severity::kWarn, "waitclear: timed out at tick " + std::to_string(tick) + "; continuing");
+          continue;
+        }
+        break;
+      }
       std::string command;
       {
         std::lock_guard lock(mutex_);
@@ -387,7 +404,8 @@ void Service::PumpRunners(ExecContext& base_ctx) {
   }
   std::lock_guard lock(mutex_);
   std::erase_if(runners_, [&](const std::unique_ptr<Runner>& runner) {
-    return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission && !runner->wait_near;
+    return runner->queue.empty() && runner->wait_until <= tick && !runner->wait_mission &&
+           !runner->wait_near && !runner->wait_clear;
   });
 }
 
@@ -576,6 +594,19 @@ void Service::RegisterBuiltins() {
            const uint64_t timeout = in.has(3) ? *ParseDuration(in.str(3)) : 0;
            ctx.runner->near_deadline = timeout ? ctx.frame->tick + timeout : 0;
          }});
+  r.Add({.name = "waitclear", .usage = "waitclear [max_remaining] [timeout]",
+         .help = "Pause a script until live invaders fall to the given count (default 0)",
+         .args = {{.name = "max_remaining", .type = ArgType::Int, .optional = true, .min = 0, .max = 100000},
+                  {.name = "timeout", .type = ArgType::Duration, .optional = true, .max = 60.0 * 3600}},
+         .handler = [host](Invocation& in) {
+           auto& ctx = host(in);
+           if (!ctx.runner || !ctx.frame) { in.Error("waitclear: only in a script"); return; }
+           ctx.runner->wait_clear = true;
+           ctx.runner->clear_max_remaining = in.has(0) ? int(in.number(0)) : 0;
+           ctx.runner->clear_ready_tick = ctx.frame->tick + 1;
+           const uint64_t timeout = in.has(1) ? *ParseDuration(in.str(1)) : 0;
+           ctx.runner->clear_deadline = timeout ? ctx.frame->tick + timeout : 0;
+         }});
   r.Add({.name = "at", .usage = "at <time> <command...>",
          .help = "Run a command at a scripted-pad game-clock time (ticks, Ns or Nms, as input scripts)",
          .args = {{.name = "time", .type = ArgType::Duration}, {.name = "command"}}, .max_args = 4096,
@@ -656,6 +687,7 @@ void Service::RegisterBuiltins() {
              in.Print("  " + runner->source + ": " + std::to_string(runner->queue.size()) + " queued" +
                       (runner->wait_mission ? ", waiting for a mission" : "") +
                       (runner->wait_near ? ", waiting for player area" : "") +
+                      (runner->wait_clear ? ", waiting for invaders" : "") +
                       (runner->wait_until > tick_ ? ", waiting until tick " + std::to_string(runner->wait_until) : ""));
            for (const auto& [tick, entry] : at_) in.Print("  at " + std::to_string(tick) + ": " + entry.first);
            if (runners_.empty() && at_.empty()) in.Print("nothing running");
@@ -671,6 +703,7 @@ void Service::RegisterBuiltins() {
              runner->queue.clear();
              runner->wait_mission = false;
              runner->wait_near = false;
+             runner->wait_clear = false;
              runner->wait_until = 0;
            }
            stopped += at_.size();

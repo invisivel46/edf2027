@@ -732,6 +732,11 @@ bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius) {
   return dx * dx + dz * dz <= double(radius) * radius;
 }
 
+int GameEnemyCount(EngineFrame& frame) {
+  const GuestMemory m(frame.base);
+  return static_cast<int>(FactionObjects(m, 1).size());
+}
+
 void RegisterGameCommands(Registry& r) {
   static bool ticking = false;
   if (!ticking) { AddEngineTick(GameTick); ticking = true; }

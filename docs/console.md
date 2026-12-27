@@ -80,6 +80,7 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `mission` | show the last loaded retail mission folder id, such as `M202` |
 | `requiremission M###` | stop the rest of this script if another mission is loaded |
 | `waitnear <x> <z> <radius> [timeout]` | pause a script until player 1 enters an X/Z area; timeout 0 waits indefinitely |
+| `waitclear [max_remaining] [timeout]` | pause until the live invader count is at or below a threshold (default 0); timeout 0 waits indefinitely |
 | `at <time> <command...>` | run a command at a time on the scripted-pad game clock |
 | `alias [name] [line...]` | list aliases, show one, or define one |
 | `unalias <name>` | remove an alias |

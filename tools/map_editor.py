@@ -89,6 +89,9 @@ class MapEditor(tk.Tk):
         self.y_var = tk.StringVar(value="0")
         self.z_var = tk.StringVar(value="0")
         self.delay_var = tk.StringVar(value="0")
+        self.wait_clear_var = tk.BooleanVar(value=False)
+        self.clear_max_var = tk.StringVar(value="0")
+        self.clear_timeout_var = tk.StringVar(value="0")
         self.rx_var = tk.StringVar(value="0")
         self.ry_var = tk.StringVar(value="0")
         self.rz_var = tk.StringVar(value="0")
@@ -230,6 +233,14 @@ class MapEditor(tk.Tk):
                 widget = ttk.Entry(fields, textvariable=var, width=14)
             widget.grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
         fields.columnconfigure(1, weight=1)
+        ttk.Checkbutton(fields, text="Wait for invaders before wave",
+                        variable=self.wait_clear_var).grid(row=9, column=0, columnspan=2,
+                                                           sticky="w", pady=(8, 3))
+        for row, label, variable in ((10, "Max remaining", self.clear_max_var),
+                                     (11, "Timeout (s; 0 = none)", self.clear_timeout_var)):
+            ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w", pady=3)
+            ttk.Entry(fields, textvariable=variable, width=14).grid(
+                row=row, column=1, sticky="ew", padx=(8, 0), pady=3)
         actions = ttk.Frame(side)
         actions.pack(fill="x")
         ttk.Button(actions, text="Add", command=self.add).pack(side="left", padx=(0, 5))
@@ -653,6 +664,9 @@ class MapEditor(tk.Tk):
                          (self.x_var, "x"), (self.y_var, "y"), (self.z_var, "z"),
                          (self.delay_var, "delay")):
             var.set(str(s.get(key, 0)))
+        self.wait_clear_var.set(s.get("wait_clear", False))
+        self.clear_max_var.set(str(s.get("clear_max_remaining", 0)))
+        self.clear_timeout_var.set(str(s.get("clear_timeout", 0)))
         if self.tree.exists(str(index)) and self.tree.selection() != (str(index),):
             self.tree.selection_set(str(index))
         self.draw()
@@ -664,11 +678,15 @@ class MapEditor(tk.Tk):
 
     def _form(self) -> dict | None:
         try:
-            return {"type": self.type_var.get(), "count": int(self.count_var.get()),
+            item = {"type": self.type_var.get(), "count": int(self.count_var.get()),
                     "x": float(self.x_var.get()), "y": float(self.y_var.get()),
                     "z": float(self.z_var.get()), "delay": float(self.delay_var.get())}
+            if self.wait_clear_var.get():
+                item.update(wait_clear=True, clear_max_remaining=int(self.clear_max_var.get()),
+                            clear_timeout=float(self.clear_timeout_var.get()))
+            return item
         except ValueError:
-            messagebox.showerror("Invalid placement", "Count and coordinates must be numbers.")
+            messagebox.showerror("Invalid placement", "Count, coordinates, and clear-wave values must be numbers.")
             return None
 
     def add(self) -> None:
@@ -870,6 +888,7 @@ class MapEditor(tk.Tk):
         self.model_choice.configure(values=())
         self.mode_var.set("Scenario")
         self.name_var.set(self.project["name"]); self.mission_var.set("M202")
+        self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
         self.script_text.delete("1.0", "end")
         self.refresh_tree(); self.fit()
 
@@ -900,6 +919,7 @@ class MapEditor(tk.Tk):
         self.model_choice.configure(values=())
         self.mode_var.set("Scenario")
         self.name_var.set(project["name"]); self.mission_var.set(project["mission"])
+        self.wait_clear_var.set(False); self.clear_max_var.set("0"); self.clear_timeout_var.set("0")
         self.script_text.delete("1.0", "end")
         self.script_text.insert("1.0", project.get("script", ""))
         self.refresh_tree(); self.fit()
@@ -974,7 +994,7 @@ class MapEditor(tk.Tk):
     def check_script(self) -> None:
         issues = check_script(self.script_text.get("1.0", "end-1c"))
         if not issues:
-            messagebox.showinfo("Script check", "No issues found in spawn, place, waitnear, or wait commands.\n"
+            messagebox.showinfo("Script check", "No issues found in spawn, place, waitnear, waitclear, or wait commands.\n"
                                 "Other console commands run through the game's validator.", parent=self)
             return
         window = tk.Toplevel(self)

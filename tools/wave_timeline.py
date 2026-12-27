@@ -104,8 +104,10 @@ class WaveTimeline(tk.Toplevel):
             canvas.create_oval(x - 9, y - 9, x + 9, y + 9, fill=color,
                                outline="#ffffff" if index == self.selected else "#101d29",
                                width=2, tags=(tag,))
+            condition = (f" · wait until ≤{wave.get('clear_max_remaining', 0)} invaders"
+                         if wave.get("wait_clear", False) else "")
             canvas.create_text(x + 15, y, anchor="w",
-                               text=f"{wave.get('delay', 0):g}s · {wave['type']} ×{wave['count']}",
+                               text=f"{wave.get('delay', 0):g}s · {wave['type']} ×{wave['count']}{condition}",
                                fill="#dce8ee", tags=(tag,))
 
     def _down(self, event: tk.Event) -> None:
