@@ -140,10 +140,14 @@ for a four-byte float constant. A `+` marks an insertion; **Remove insertion**
 reverts it. **Use in Map Lab mod** packages the insertion with the project.
 Existing relative branches and function entries are relocated to enter an
 insertion at their original target, and branches are widened when needed.
+Use **Remove original** to delete a main-code instruction; `-` marks it, and
+**Restore original** cancels the deletion. A referenced instruction needs an
+insertion at the same offset before it can be removed; `R` marks this
+replacement. Branch and function addresses are repaired when code shrinks.
 Inserted branch operands are signed little-endian displacements from their
 opcode in the pre-relocation layout. This is low-level VM code: inspect stack
-effects and test the mission after changing control flow. Deleting retail
-instructions and high-level mission source editing are still open work.
+effects and test the mission after changing control flow. High-level mission
+source editing is still open work.
 Only use names or resources the game can resolve.
 The BVM header and string region follow
 the [community BVM format notes](https://github.com/KCreator/Earth-Defence-Force-Documentation/wiki/BVM-format)

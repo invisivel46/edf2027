@@ -114,6 +114,7 @@ def validate_project(data: dict) -> dict:
         replacements = edit.get("strings", {})
         operands = edit.get("operands", {})
         insertions = edit.get("insertions", {})
+        removals = edit.get("removals", [])
         if not isinstance(source, str) or not source.strip() or Path(source).name != filename or \
                 Path(source).parent.name != data["mission"]:
             raise ValueError(f"{filename} needs a source inside {data['mission']}")
@@ -137,7 +138,11 @@ def validate_project(data: dict) -> dict:
             for offset, value in insertions.items()
         ):
             raise ValueError(f"{filename} needs offset-to-hex code insertions")
-        if not replacements and not operands and not insertions:
+        if not isinstance(removals, list) or len(removals) > 10000 or any(
+            not isinstance(offset, str) or not re.fullmatch(r"[0-9]+", offset) for offset in removals
+        ) or len(removals) != len({int(offset) for offset in removals}):
+            raise ValueError(f"{filename} needs a list of original instruction offsets to remove")
+        if not replacements and not operands and not insertions and not removals:
             raise ValueError(f"{filename} has no BVM edits")
     source_path = data.get("map_source_path")
     if source_path is not None and (not isinstance(source_path, str) or not source_path.strip()):
@@ -228,7 +233,8 @@ def build_project_mod(project: dict, output: Path, mod_id: str,
                        {int(offset): bytes.fromhex(value) for offset, value in
                         edit.get("operands", {}).items()},
                        {int(offset): bytes.fromhex(value) for offset, value in
-                        edit.get("insertions", {}).items()})
+                        edit.get("insertions", {}).items()},
+                       {int(offset) for offset in edit.get("removals", [])})
     if project["spawns"] or project.get("script", "").strip():
         script = output / "scripts" / "mission.cfg"
         script.parent.mkdir(parents=True, exist_ok=True)

@@ -224,7 +224,8 @@ def replace_strings(data: bytes, replacements: dict[int, str]) -> bytes:
 def export_strings(source: Path, output: Path, replacements: dict[int, str],
                    expected_sha256: str | None = None,
                    operand_replacements: dict[int, bytes] | None = None,
-                   insertions: dict[int, bytes] | None = None) -> None:
+                   insertions: dict[int, bytes] | None = None,
+                   removals: set[int] | None = None) -> None:
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output:
         raise ValueError("cannot overwrite the original BVM")
@@ -234,9 +235,9 @@ def export_strings(source: Path, output: Path, replacements: dict[int, str],
     patched = replace_strings(decode(compressed), replacements)
     if operand_replacements:
         patched = replace_operands(patched, operand_replacements)
-    if insertions:
-        from bvm_reflow import insert_code
-        patched = insert_code(patched, insertions)
+    if insertions or removals:
+        from bvm_reflow import rewrite_code
+        patched = rewrite_code(patched, insertions, removals)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.stem + ".tmp" + output.suffix)
     try:

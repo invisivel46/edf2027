@@ -7,8 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from bvm import assemble_code, code_text, functions, instructions, strings
-from bvm_reflow import insert_code
-from map_mod import build_project_mod
+from bvm_reflow import insert_code, rewrite_code
+from map_mod import build_project_mod, validate_project
 from sgsl import decode, encode_literals
 
 
@@ -86,3 +86,46 @@ def test_rejects_non_instruction_insertion_and_invalid_branch():
         insert_code(original, {0x61 + 1: b"\x33"})
     with pytest.raises(ValueError, match="no instruction target"):
         insert_code(original, {0x60: bytes((0x68, 0x7f))})
+
+
+def test_removal_relocates_branch_and_text_without_dangling_target():
+    original = code_bvm(bytes((0x68, 3, 0x33, 0x2a)))
+    patched = rewrite_code(original, removals={0x62})
+    code = instructions(patched)
+    assert [item.mnemonic for item in code] == ["jmp", "ret"]
+    assert code[0].address + int.from_bytes(code[0].operand, "little", signed=True) == code[1].address
+    assert len(patched) == len(original) - 1
+    assert struct.unpack_from(">I", patched, 0x54)[0] == struct.unpack_from(">I", original, 0x54)[0] - 1
+    assert functions(patched)[0].address == 0
+
+
+def test_referenced_instruction_needs_replacement_before_removal():
+    original = code_bvm(bytes((0x68, 3, 0x33, 0x2a, 0x30)))
+    with pytest.raises(ValueError, match="no instruction target"):
+        rewrite_code(original, removals={0x63})
+    with pytest.raises(ValueError, match="removed function entrypoint"):
+        rewrite_code(original, removals={0x60})
+    patched = rewrite_code(original, insertions={0x63: assemble_code("push_one; pop")},
+                           removals={0x63})
+    code = instructions(patched)
+    assert [item.mnemonic for item in code] == ["jmp", "push_one", "push_one", "pop", "exit"]
+    assert code[0].address + int.from_bytes(code[0].operand, "little", signed=True) == code[2].address
+
+
+def test_project_packages_removal_without_touching_source(tmp_path):
+    source = tmp_path / "game/Mission/M202/Mission.bvm"
+    source.parent.mkdir(parents=True)
+    compressed = encode_literals(code_bvm(b"\x33\x33\x2a"))
+    source.write_bytes(compressed)
+    project = {"format": "edf2027-map-v1", "name": "Script removal", "mission": "M202",
+               "spawns": [], "script": "",
+               "bvm_edits": {"Mission.bvm": {"source_path": str(source),
+                                               "source_sha256": hashlib.sha256(compressed).hexdigest(),
+                                               "removals": ["97"]}}}
+    output = build_project_mod(project, tmp_path / "mod", "script-removal")
+    staged = decode((output / "assets/Mission/M202/Mission.bvm").read_bytes())
+    assert [x.mnemonic for x in instructions(staged)] == ["push_one", "ret"]
+    assert source.read_bytes() == compressed
+    project["bvm_edits"]["Mission.bvm"]["removals"] = ["97", "097"]
+    with pytest.raises(ValueError, match="list of original instruction offsets"):
+        validate_project(project)

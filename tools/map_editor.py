@@ -819,21 +819,23 @@ class MapEditor(tk.Tk):
                 raise ValueError("This project's BVM edits belong to a different source file")
 
             def save_to_project(path: Path, digest: str, replacements: dict[int, str],
-                                operands: dict[int, bytes], insertions: dict[int, bytes]) -> None:
+                                operands: dict[int, bytes], insertions: dict[int, bytes],
+                                removals: set[int]) -> None:
                 self._sync_project()
                 before = self._layout_snapshot()
                 edits = self.project.setdefault("bvm_edits", {})
-                if replacements or operands or insertions:
+                if replacements or operands or insertions or removals:
                     edits[path.name] = {"source_path": str(path.resolve()),
                                         "source_sha256": digest,
                                         "strings": {str(offset): value for offset, value in replacements.items()},
                                         "operands": {str(offset): value.hex() for offset, value in operands.items()},
-                                        "insertions": {str(offset): value.hex() for offset, value in insertions.items()}}
+                                        "insertions": {str(offset): value.hex() for offset, value in insertions.items()},
+                                        "removals": [str(offset) for offset in sorted(removals)]}
                 else:
                     edits.pop(path.name, None)
                 self._record_layout(before)
                 self.status_var.set(f"Saved {len(replacements)} strings, {len(operands)} operands, "
-                                    f"and {len(insertions)} code insertions "
+                                    f"{len(insertions)} insertions, and {len(removals)} removals "
                                     f"from {path.name} to the Map Lab project.")
 
             BvmEditor(self, source,
@@ -842,7 +844,8 @@ class MapEditor(tk.Tk):
                       {int(offset): bytes.fromhex(value) for offset, value in
                        edit.get("operands", {}).items()} if edit else None,
                       {int(offset): bytes.fromhex(value) for offset, value in
-                       edit.get("insertions", {}).items()} if edit else None)
+                       edit.get("insertions", {}).items()} if edit else None,
+                      {int(offset) for offset in edit.get("removals", [])} if edit else None)
         except (OSError, ValueError) as error:
             messagebox.showerror("Cannot open BVM", str(error), parent=self)
 
