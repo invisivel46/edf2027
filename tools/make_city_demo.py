@@ -58,6 +58,14 @@ def create_project(source: Path) -> dict:
                    "place tank 456 0 -124 90\n"
                    "place soldier 460 0 -124 90\n"
                    "mark city-ambush-waves-complete\n"),
+        "menu_actions": [
+            {"label": "Extra ant wave",
+             "script": "spawn ant 6 340 0 -150\nmark city-ambush-menu-ants\n"},
+            {"label": "Call allied backup",
+             "script": ("place tank 456 0 -124 90\n"
+                        "place soldier 460 0 -124 90\n"
+                        "mark city-ambush-menu-backup\n")},
+        ],
         "map_asset": "Map01/Map01.xMap",
         "map_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
         "map_source_path": str(source.resolve()),

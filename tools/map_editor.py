@@ -822,11 +822,12 @@ class MapEditor(tk.Tk):
         ttk.Label(frame, text="Console script").pack(anchor="w", pady=(10, 3))
         script = tk.Text(frame, height=10, undo=True, wrap="none")
         script.pack(fill="both", expand=True)
-        actions = self.project.setdefault("menu_actions", [])
+        def actions() -> list[dict]:
+            return self.project.setdefault("menu_actions", [])
 
         def refresh(selected: int | None = None) -> None:
             listing.delete(0, "end")
-            for index, action in enumerate(actions):
+            for index, action in enumerate(actions()):
                 listing.insert("end", f"{index + 1}. {action['label']}")
             if selected is not None:
                 listing.selection_set(selected)
@@ -836,14 +837,17 @@ class MapEditor(tk.Tk):
             chosen = listing.curselection()
             if not chosen:
                 return
-            action = actions[chosen[0]]
+            current = actions()
+            if chosen[0] >= len(current):
+                clear()
+                return
+            action = current[chosen[0]]
             label_var.set(action["label"])
             script.delete("1.0", "end")
             script.insert("1.0", action["script"])
 
         def clear() -> None:
             listing.selection_clear(0, "end")
-            label_var.set("")
             script.delete("1.0", "end")
             label_var.set("")
 
@@ -858,30 +862,47 @@ class MapEditor(tk.Tk):
                 messagebox.showerror("Menu button", "Enter a script of 1..16384 characters.", parent=window)
                 return
             chosen = listing.curselection()
-            if not chosen and len(actions) >= 8:
+            current = actions()
+            if chosen and chosen[0] >= len(current):
+                chosen = ()
+            if not chosen and len(current) >= 8:
                 messagebox.showerror("Menu button", "A pack can have up to eight buttons.", parent=window)
                 return
             before = self._layout_snapshot()
-            index = chosen[0] if chosen else len(actions)
+            index = chosen[0] if chosen else len(current)
             action = {"label": label, "script": body}
             if chosen:
-                actions[index] = action
+                current[index] = action
             else:
-                actions.append(action)
+                current.append(action)
             self._record_layout(before)
             refresh(index)
             self.status_var.set(f"Saved in-game menu button: {label}. Build mod to use it.")
 
         def delete_action() -> None:
             chosen = listing.curselection()
-            if not chosen:
+            current = actions()
+            if not chosen or chosen[0] >= len(current):
+                refresh()
+                clear()
                 return
             before = self._layout_snapshot()
-            del actions[chosen[0]]
+            del current[chosen[0]]
             self._record_layout(before)
             refresh()
             clear()
             self.status_var.set("Removed in-game menu button.")
+
+        def check_action() -> None:
+            issues = check_script(script.get("1.0", "end-1c"))
+            if issues:
+                messagebox.showwarning("Menu script check",
+                                       "\n".join(f"Line {issue.line}: {issue.message}"
+                                                 for issue in issues[:12]), parent=window)
+            else:
+                messagebox.showinfo("Menu script check",
+                                    "No issues found in recognized commands. The game checks other commands at run time.",
+                                    parent=window)
 
         listing.bind("<<ListboxSelect>>", select)
         buttons = ttk.Frame(frame)
@@ -889,6 +910,7 @@ class MapEditor(tk.Tk):
         ttk.Button(buttons, text="New button", command=clear).pack(side="left")
         ttk.Button(buttons, text="Save button", command=save_action).pack(side="left", padx=(7, 0))
         ttk.Button(buttons, text="Delete selected", command=delete_action).pack(side="left", padx=(7, 0))
+        ttk.Button(buttons, text="Check script", command=check_action).pack(side="left", padx=(7, 0))
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         refresh()
         return window

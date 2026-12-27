@@ -14,7 +14,12 @@ python tools/mods.py stage "E:/path/to/extracted" out/city-demo-001 E:/edf2027-c
 Open `out/city-demo-001/city-ambush.json` in Map Lab to adjust the cleared props
 or waves. Rebuild into a **new** mod folder after editing. The generated mod is
 `out/city-demo-001/city-ambush`, with a patched `assets/Map01/Map01.xMap`, a
-`scripts/mission.cfg`, and `mod.json`. The mod loader can stage and launch it.
+`scripts/mission.cfg`, two `scripts/menu/` actions, and `mod.json`. The mod
+loader can stage and launch it. The F1 **Map Lab** page shows **Extra ant wave**
+and **Call allied backup** under **Pack actions**. The first button adds six
+ants at the cleared intersection; the second places another tank and soldier.
+Both scripts guard Mission 1 (`M202`). Use Map Lab's **Menu buttons** editor to
+change their labels or scripts before rebuilding the pack.
 The generated script checks `requiremission M202` before spawning anything.
 The generator locates a tree, streetlight, road sign, and bicycle by model and
 position near the first wave, then removes those four unlinked props from the
@@ -43,6 +48,11 @@ patrol** resumed gameplay and queued eight ants from `src=map-menu` in
 The city rendered and remained playable in the diagnostic run. The exact
 appearance and collision of each removed street prop still need closer visual
 review from that corner.
+The new **Extra ant wave** action script was also executed in Mission 1 through
+the mission script entry point: the game created six ants with zero failures
+and logged `city-ambush-menu-ants` at tick 5110 in
+`out/native-bridge-run/binding-validation-20261227-101549-e0f1a4d9/game.log`.
+Its F1 button still needs a visible click test on an unlocked desktop.
 The `M202` guard was separately exercised in the rebuilt game: an `M301` script
 stopped, while an `M202` script ran in Mission 1
 (`out/native-bridge-run/binding-validation-20261227-030330-e9e8d3e2/game.log`).
