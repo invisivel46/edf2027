@@ -56,6 +56,14 @@ class Receiver {
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_ANY);
+    char host[32]{};
+    const DWORD length = GetEnvironmentVariableA("EDF_PAD_BIND", host, sizeof(host));
+    if (length && (length >= sizeof(host) || InetPtonA(AF_INET, host, &address.sin_addr) != 1)) {
+      REXLOG_ERROR("Invalid controller interface address");
+      closesocket(socket);
+      WSACleanup();
+      return;
+    }
     address.sin_port = htons(uint16_t(port));
     if (bind(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
       REXLOG_ERROR("LAN pad: cannot bind UDP port {} ({})", port, WSAGetLastError());

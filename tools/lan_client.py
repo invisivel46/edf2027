@@ -21,7 +21,7 @@ class LanClient(tk.Tk):
     def __init__(self, host: str, video_port: int, pad_port: int, audio_port: int,
                  token: str, slot: int) -> None:
         super().__init__()
-        self.title("EDF2027 LAN Co-op Client")
+        self.title("EDF2027 Co-op  |  Player 2")
         self.geometry("1100x690")
         self.host, self.video_port, self.pad_port, self.audio_port = host, video_port, pad_port, audio_port
         self.token, self.slot = token, slot
@@ -33,6 +33,12 @@ class LanClient(tk.Tk):
         self.video_status = tk.StringVar(value="Video: connecting...")
         self.audio_status = tk.StringVar(value="Audio: connecting...")
         self.pad_status = tk.StringVar(value="Controller: waiting for video...")
+        self.player_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self, text="Show only player 2 during split-screen play (F4)",
+                        variable=self.player_only).pack(anchor="w", padx=10, pady=4)
+        self.bind("<F4>", lambda _: self.player_only.set(not self.player_only.get()))
+        self.bind("<F11>", lambda _: self.attributes("-fullscreen", not self.attributes("-fullscreen")))
+        self.bind("<Escape>", lambda _: self.attributes("-fullscreen", False))
         self.image = ttk.Label(self, anchor="center")
         self.image.pack(fill="both", expand=True)
         for variable in (self.video_status, self.audio_status, self.pad_status):
@@ -137,7 +143,11 @@ class LanClient(tk.Tk):
             from PIL import Image, ImageTk
             try:
                 frame = Image.open(BytesIO(data))
-                self.photo = ImageTk.PhotoImage(frame)
+                if self.player_only.get():
+                    frame = frame.crop((frame.width // 2, 0, frame.width, frame.height))
+                ratio = min(self.image.winfo_width() / frame.width, self.image.winfo_height() / frame.height)
+                size = (max(1, int(frame.width * ratio)), max(1, int(frame.height * ratio)))
+                self.photo = ImageTk.PhotoImage(frame.resize(size, Image.Resampling.BILINEAR))
                 self.image.configure(image=self.photo)
             except (OSError, ValueError) as error:
                 self._report("video", f"Cannot decode frame: {error}")

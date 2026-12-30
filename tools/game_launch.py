@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import re
 import subprocess
 
@@ -27,8 +28,10 @@ def command_line(executable: Path, paths: dict[str, Path], options: dict[str, st
     return " ".join(result)
 
 
-def launch_game(executable: Path, paths: dict[str, Path], options: dict[str, str] | None = None) -> subprocess.Popen:
+def launch_game(executable: Path, paths: dict[str, Path], options: dict[str, str] | None = None,
+                *, pad_bind: str | None = None) -> subprocess.Popen:
     exe = executable.resolve()
     if not exe.is_file():
         raise ValueError("EDF2027 executable does not exist")
-    return subprocess.Popen(command_line(exe, paths, options), cwd=exe.parent)
+    env = dict(os.environ, EDF_PAD_BIND=pad_bind) if pad_bind else None
+    return subprocess.Popen(command_line(exe, paths, options), cwd=exe.parent, env=env)

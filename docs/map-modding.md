@@ -1,5 +1,22 @@
 # Map Lab and mod staging
 
+## City Studio 3D
+
+Install Panda3D with `python -m pip install panda3d`. Open **City Studio 3D** in Map Lab
+and choose an extracted xMap with its companion xRes, or launch directly with
+`python tools/map_editor.py --city path/to/project.json`. A project needs a valid
+map source. The first load decompresses the model archive in the background.
+
+Use WASD to pan, right drag to orbit, the wheel to zoom and F to center the selection.
+Drag a mesh to move it across the ground plane. **Snap 10** in Map Lab applies here.
+Q/E turn by 15 degrees, Page Up/Down change height, Ctrl+D duplicates and Delete
+removes supported instances. Use Ctrl+Z/Y to undo and redo. Ctrl+S saves the project.
+Choose **Build mod** in Map Lab to package the changes and preview in EDF2027.
+
+The viewport uses source DXM triangles, available diffuse DDS textures, a reference
+ground plane and editor lighting. It does not simulate the game shaders, damaged
+buildings, texture overrides or mission logic. Use the game to verify the final render.
+
 ## In-game 3D placement
 
 Start a mission and press **F3**. The small Map Lab panel sits over the city's

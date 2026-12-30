@@ -108,6 +108,7 @@ class LanHostSession:
     stop_event: threading.Event
     video_thread: threading.Thread
     audio_thread: threading.Thread
+    online_ip: str | None = None
 
     def stop_streams(self) -> None:
         self.stop_event.set()
@@ -118,7 +119,10 @@ class LanHostSession:
 def launch_lan_host(executable: Path, paths: dict[str, Path],
                     pad_port: int = 34817, video_port: int = 34818,
                     audio_port: int = 34820, audio_ingest_port: int = 34819,
-                    bind: str = "0.0.0.0", token: str | None = None) -> LanHostSession:
+                    bind: str = "0.0.0.0", token: str | None = None, online=False) -> LanHostSession:
+    if online:
+        from online_coop import online_address
+        bind = online_address()
     ports = (pad_port, video_port, audio_port, audio_ingest_port)
     if not all(1 <= port <= 65535 for port in ports) or len(set(ports)) != len(ports):
         raise ValueError("LAN ports must be distinct and within 1..65535")
@@ -145,11 +149,11 @@ def launch_lan_host(executable: Path, paths: dict[str, Path],
     try:
         process = launch_game(executable, paths, {
             "edf_net_pad_port": str(pad_port), "edf_net_pad_token": token,
-            "edf_net_audio_port": str(audio_ingest_port)})
+            "edf_net_audio_port": str(audio_ingest_port)}, **({"pad_bind": bind} if online else {}))
     except BaseException:
         stop_event.set()
         video_thread.join(timeout=3)
         audio_thread.join(timeout=3)
         raise
     return LanHostSession(process, token, pad_port, video_port, audio_port,
-                          stop_event, video_thread, audio_thread)
+                          stop_event, video_thread, audio_thread, bind if online else None)

@@ -135,7 +135,7 @@ class MapEditor(tk.Tk):
         project_bar.pack(fill="x")
         map_bar = ttk.Frame(toolbar)
         map_bar.pack(fill="x", pady=(6, 0))
-        for label, action in (("New", self.new), ("Open", self.open), ("Save", self.save),
+        for label, action in (("City Studio 3D", self.open_city), ("New", self.new), ("Open", self.open), ("Save", self.save),
                               ("Undo", self.undo_layout), ("Redo", self.redo_layout),
                               ("Export .cfg", self.export)):
             ttk.Button(project_bar, text=label, command=action).pack(side="left", padx=(0, 6))
@@ -374,7 +374,28 @@ class MapEditor(tk.Tk):
             return round(wx / 10) * 10, round(wz / 10) * 10
         return round(wx, 1), round(wz, 1)
 
+    city = None
+
+    def open_city(self):
+        if self.city:
+            self.city.focus()
+            return
+        if not self.map_source:
+            self.open_xmap()
+        if not self.map_source:
+            return
+        self.mode_var.set("Map objects")
+        try:
+            from city_view import CityView
+            self.city = CityView(self)
+        except ImportError as error:
+            messagebox.showerror("City Studio", f"{error}\nInstall with python -m pip install panda3d")
+        except Exception as error:
+            messagebox.showerror("City Studio", str(error))
+
     def draw(self) -> None:
+        if self.city:
+            self.city.dirty = True
         c = self.canvas
         c.delete("all")
         width, height = c.winfo_width(), c.winfo_height()
@@ -1364,8 +1385,8 @@ class MapEditor(tk.Tk):
         self.script_text.delete("1.0", "end")
         self.refresh_tree(); self.fit()
 
-    def open(self) -> None:
-        chosen = filedialog.askopenfilename(filetypes=[("EDF2027 project", "*.json")])
+    def open(self, chosen=None) -> None:
+        chosen = chosen or filedialog.askopenfilename(filetypes=[("EDF2027 project", "*.json")])
         if not chosen:
             return
         try:
@@ -2774,4 +2795,20 @@ class MapEditor(tk.Tk):
 
 
 if __name__ == "__main__":
-    MapEditor().mainloop()
+    import argparse
+    parser = argparse.ArgumentParser(description="EDF2027 Map Lab")
+    parser.add_argument("--city", type=Path, help="Open a project JSON or extracted xMap in City Studio")
+    args = parser.parse_args()
+    app = MapEditor()
+    if args.city:
+        try:
+            if args.city.suffix.lower() == ".json":
+                app.open(args.city)
+            else:
+                app._attach_xmap(args.city.resolve())
+            if app.map_source:
+                app.game_root = app.map_source.parent.parent
+                app.after(100, app.open_city)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Cannot open city", str(error), parent=app)
+    app.mainloop()

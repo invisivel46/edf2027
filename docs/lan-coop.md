@@ -1,10 +1,28 @@
-# LAN co-op prototype
+# Online and LAN co-op
+
+## Play across the internet
+
+Both players need Tailscale running and connected. Make the host PC available to the
+guest through device sharing or a shared private network. Use a rebuilt game on the
+host and the Python dependencies listed below. Keep the game ports off the public internet.
+
+1. Open **Mod loader** in Map Lab. Choose your game folder, executable and optional mods.
+2. Click **Host online**. Send the copied invitation privately to player two.
+3. On the other PC, choose **Join online**, paste the invite, pick an XInput slot and join.
+4. Choose **Cooperative Play** on the host. Press Start on the guest controller when prompted.
+5. Use **F4** on the guest to switch between the whole menu and the right half of the game.
+   **F11** toggles fullscreen.
+
+The online host binds all three game channels to its Tailscale IPv4 address. The guest
+checks that the invited host is an online peer. Network rules must allow the TCP and
+UDP ports below between those two devices. No matchmaking server is involved.
+
+## How co-op works
 
 This prototype sends a remote controller to guest player 2 and streams the
 host's EDF2027 window and game audio to the remote PC. It uses the game's existing multi-pad
 input path; the simulation runs on the host. The game renders two side-by-side
-views in Cooperative Play, and both players see that full host window. It is
-designed for a trusted local network.
+views in Cooperative Play. The guest can crop the shared feed to player two.
 
 ## Host
 
