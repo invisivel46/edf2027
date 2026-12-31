@@ -38,6 +38,9 @@ struct PPCContext;
 
 namespace edf::console {
 
+// User-writable draft used by the in-game 3D placement overlay. Set once during app setup.
+void SetMapLabDraftPath(std::string path);
+
 // Where a command is running, for handlers (Invocation::host()).
 struct Runner;
 struct EngineFrame {
@@ -59,7 +62,21 @@ struct Runner {
   bool wait_mission = false;
   uint64_t mission_deadline = 0;    // absolute tick; 0 = no timeout
   uint32_t mission_settle = 0;      // ticks to wait after the mission is detected
+  bool wait_near = false;
+  float near_x = 0, near_z = 0, near_radius = 0;
+  uint64_t near_deadline = 0;        // 0 = no timeout
+  bool wait_clear = false;
+  int clear_max_remaining = 0;
+  uint64_t clear_ready_tick = 0;     // let a preceding spawn job run first
+  uint64_t clear_deadline = 0;       // 0 = no timeout
   uint32_t execs = 0;               // nested exec count (loop guard)
+};
+
+struct WhenNearAction {
+  int mission = 0;
+  float x = 0, z = 0, radius = 0;
+  std::string command;
+  std::string source;
 };
 
 struct OutputLine {
@@ -140,6 +157,7 @@ class Service {
   Registry registry_;
   History history_;
   std::deque<std::unique_ptr<Runner>> runners_;
+  std::vector<WhenNearAction> when_near_;  // engine-thread one-shot area events
   std::multimap<uint64_t, std::pair<std::string, std::string>> at_;  // script tick -> (command, source)
   std::deque<OutputLine> output_;
   uint64_t output_generation_ = 0;
@@ -165,5 +183,9 @@ void AddEngineTick(EngineTick tick);
 // console_game.cpp: registers the game commands and reports whether a mission is running.
 void RegisterGameCommands(Registry& registry);
 bool GameInMission(EngineFrame& frame);
+bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius);
+int GameEnemyCount(EngineFrame& frame);
+// Most recently loaded Mission/M### folder, observed at the retail file-open wrapper.
+int CurrentMissionId();
 
 }  // namespace edf::console

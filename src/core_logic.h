@@ -37,8 +37,9 @@ inline uint32_t ParseXexTitleId(std::span<const uint8_t> header) {
 }
 
 inline bool IsTransientConfigLine(std::string_view line) {
-  constexpr std::array<std::string_view, 4> keys{
-      "log_file", "game_data_root", "edf_show_settings", "settings"};
+  constexpr std::array<std::string_view, 6> keys{
+      "log_file", "game_data_root", "edf_show_settings", "settings",
+      "edf_net_pad_port", "edf_net_pad_token"};
   for (const auto key : keys) {
     if (line.starts_with(key) && line.size() > key.size() &&
         (line[key.size()] == ' ' || line[key.size()] == '='))

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "pause_menu.h"
 #include "controller_logic.h"
 #include "manual_reload.h"
+#include "net_pad.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -44,10 +46,14 @@ REXCVAR_DECLARE(int32_t, edf_pad_right_deadzone);
 REXCVAR_DECLARE(int32_t, edf_pad_trigger_threshold);
 REXCVAR_DECLARE(std::string, edf_pad_remap_p1);
 REXCVAR_DECLARE(std::string, edf_pad_remap_p2);
+REXCVAR_DECLARE(int32_t, edf_net_pad_port);
+REXCVAR_DECLARE(std::string, edf_net_pad_token);
 
 namespace {
 uint32_t g_calls = 0, g_last_rc = 0xFFFFFFFF;
 uint16_t g_last_btn = 0xFFFF;
+std::atomic<bool> g_logged_guest_p2_poll{false}, g_logged_remote_p2_input{false};
+std::atomic<uint16_t> g_last_remote_p2_buttons{0};
 
 // The players' remap tables, parsed again only when their cvar text changes (the settings
 // menu edits them live). Guest pad polls can come from more than one thread.
@@ -126,8 +132,32 @@ REX_EXTERN(__imp__sub_8212EA20);
 
 REX_HOOK_RAW(sub_8212EA20) {
   const uint32_t user = ctx.r3.u32, ptr = ctx.r4.u32;
+  if (user == 1 && !g_logged_guest_p2_poll.exchange(true))
+    REXLOG_INFO("LAN pad: first guest player 2 poll");
   __imp__sub_8212EA20(ctx, base);
   uint32_t rc = ctx.r3.u32;
+#ifdef _WIN32
+  if (user == 1 && ptr && REXCVAR_GET(edf_net_pad_port) > 0) {
+    if (const auto remote = edf::net::LatestRemotePad(
+            REXCVAR_GET(edf_net_pad_port), REXCVAR_GET(edf_net_pad_token))) {
+      auto* state = reinterpret_cast<rex::input::X_INPUT_STATE*>(base + ptr);
+      state->packet_number = remote->sequence;
+      state->gamepad.buttons = remote->buttons;
+      state->gamepad.left_trigger = remote->left_trigger;
+      state->gamepad.right_trigger = remote->right_trigger;
+      state->gamepad.thumb_lx = remote->lx;
+      state->gamepad.thumb_ly = remote->ly;
+      state->gamepad.thumb_rx = remote->rx;
+      state->gamepad.thumb_ry = remote->ry;
+      ctx.r3.u32 = rc = 0;
+      if (!g_logged_remote_p2_input.exchange(true))
+        REXLOG_INFO("LAN pad: first remote player 2 input delivered to guest (buttons={:#06x})", remote->buttons);
+      const uint16_t previous_buttons = g_last_remote_p2_buttons.exchange(remote->buttons);
+      if ((remote->buttons & 0x0010) && !(previous_buttons & 0x0010))
+        REXLOG_INFO("LAN pad: remote player 2 Start press delivered to guest");
+    }
+  }
+#endif
   if (!ptr || rc != 0) {
     if (REXCVAR_GET(edf_trace_input) && user == 0 && rc != g_last_rc)
       REXLOG_INFO("XInputGetState hook: user={} rc={:#x} state={:#x}", user, rc, ptr);

@@ -15,12 +15,15 @@
 #include <rex/cvar.h>
 #include <rex/ui/imgui_dialog.h>
 #include <rex/ui/imgui_drawer.h>
+#include <SDL3/SDL.h>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -28,14 +31,18 @@
 #include <windows.h>
 #endif
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 #include "controller_logic.h"
+#include "console/console.h"
 #include "keybind_logic.h"
 #include "launcher.h"
 #include "manual_reload_logic.h"
+#include "mission_identity.h"
 #include "menu_gamepad.h"
 #include "menu_ui.h"
 #include "pause_menu.h"
@@ -79,6 +86,58 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     if (!render_custom_w_ || !render_custom_h_) { render_custom_w_ = 1920; render_custom_h_ = 1080; }
     gamepad_.Reset();
     ui::RawPads::StopRumble();  // a paused game would otherwise leave the motors running
+    // The loader passes scenario waves through edf_exec_mission; edf_exec is startup-only.
+    const std::string mission_script = Get("edf_exec_mission");
+    std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s", mission_script.c_str());
+    const std::string game_root = Get("game_data_root");
+    if (!game_root.empty()) {
+      const auto staged_root = std::filesystem::path(game_root);
+      std::ifstream manifest(std::filesystem::path(game_root) / "edf2027.mods.txt");
+      std::string line;
+      if (std::getline(manifest, line) && line == "EDF2027_MOD_STAGE_V1") {
+        while (std::getline(manifest, line) && staged_mods_.size() < 20) {
+          const std::string id = line.substr(0, line.find('\t'));
+          const bool safe_id = !id.empty() && id.size() <= 64 &&
+              std::all_of(id.begin(), id.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                       c == '.' || c == '_' || c == '-';
+              }) && ((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= '0' && id[0] <= '9'));
+          if (safe_id) {
+            staged_mod_ids_.push_back(id);
+            const auto script = staged_root / "edf2027_mod_scripts" / (id + ".cfg");
+            std::error_code error;
+            if (std::filesystem::is_regular_file(script, error))
+              staged_mission_scripts_.push_back({id, script});
+          }
+          std::replace(line.begin(), line.end(), '\t', ' ');
+          if (!line.empty()) staged_mods_.push_back(line);
+        }
+      }
+      std::ifstream menu(staged_root / "edf2027.menu.txt");
+      if (std::getline(menu, line) && line == "EDF2027_MOD_MENU_V1") {
+        while (std::getline(menu, line) && staged_menu_actions_.size() < 160) {
+          const auto first = line.find('\t');
+          const auto second = first == std::string::npos ? first : line.find('\t', first + 1);
+          if (first == std::string::npos || second == std::string::npos ||
+              line.find('\t', second + 1) != std::string::npos) continue;
+          const auto id = line.substr(0, first);
+          const auto label = line.substr(first + 1, second - first - 1);
+          const auto filename = line.substr(second + 1);
+          if (std::find(staged_mod_ids_.begin(), staged_mod_ids_.end(), id) == staged_mod_ids_.end() ||
+              label.empty() || label.size() > 64 ||
+              std::any_of(label.begin(), label.end(), [](unsigned char c) { return c < 32; }) ||
+              filename.size() != id.size() + 7 || filename.compare(0, id.size() + 2, id + "__") != 0 ||
+              filename[id.size() + 2] < '0' || filename[id.size() + 2] > '7' ||
+              filename.compare(id.size() + 3, 4, ".cfg") != 0) continue;
+          const auto script = staged_root / "edf2027_mod_scripts" / "menu" / filename;
+          std::error_code error;
+          if (std::filesystem::is_regular_file(script, error))
+            staged_menu_actions_.push_back({id, label, script});
+        }
+      }
+    }
+    // A modded launch should land on its mission controls when F1 opens.
+    if (!mission_script.empty() || !staged_mods_.empty()) section_ = 6;
   }
   static SettingsDialog*& Current() { static SettingsDialog* s = nullptr; return s; }
   void Dismiss() { Close(); }
@@ -186,7 +245,8 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
       case 2: DrawPerformance(); break;
       case 3: DrawControls(); break;
       case 4: DrawAudio(); break;
-      default: DrawAdvanced(); break;
+      case 5: DrawAdvanced(); break;
+      default: if (DrawMapLab()) close = true; break;
     }
     ImGui::EndChild();
     if (DrawFooter()) close = true;
@@ -197,12 +257,27 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   }
 
  private:
-  static constexpr int kSectionCount = 6;
+  struct MapScriptDialogState {
+    std::mutex mutex;
+    bool open = false;
+    std::optional<std::string> selected;
+  };
+
+  static void SDLCALL MapScriptFileCallback(void* userdata, const char* const* files, int) {
+    std::unique_ptr<std::shared_ptr<MapScriptDialogState>> owner(
+        static_cast<std::shared_ptr<MapScriptDialogState>*>(userdata));
+    std::lock_guard lock((*owner)->mutex);
+    (*owner)->open = false;
+    if (files && files[0]) (*owner)->selected = files[0];
+  }
+
+  static constexpr int kSectionCount = 7;
   static constexpr int kControlsSection = 3;
   struct Section { const char* icon; const char* label; };
   static constexpr std::array<Section, kSectionCount> kSections{{
       {ui::icon::kDisplay, "Display"}, {ui::icon::kGraphics, "Graphics"}, {ui::icon::kPerformance, "Performance"},
-      {ui::icon::kControls, "Controls"}, {ui::icon::kAudio, "Audio"}, {ui::icon::kAdvanced, "Advanced"}}};
+      {ui::icon::kControls, "Controls"}, {ui::icon::kAudio, "Audio"}, {ui::icon::kAdvanced, "Advanced"},
+      {ui::icon::kDisplay, "Map Lab"}}};
   struct Preset { const char* name; int w, h; };
   static constexpr std::array<Preset, 10> kWindowPresets{{
       {"1280 x 720 (16:9)", 1280, 720}, {"1600 x 900 (16:9)", 1600, 900},
@@ -338,13 +413,16 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
       ImGui::SameLine();
       ImGui::TextUnformatted("SETTINGS");
     }
-    const bool paused = hooks_.paused && hooks_.paused();
-    const char* status = paused ? "GAME PAUSED" : "GAME RUNNING";
+    const bool running = !hooks_.game_running || hooks_.game_running();
+    const bool paused = running && hooks_.paused && hooks_.paused();
+    const char* status = !running ? "BEFORE GAME" : paused ? "GAME PAUSED" : "GAME RUNNING";
     ui::ScopedFont small_font(ui::FontRole::kSmall, metrics_);
-    const float chip_w = ImGui::CalcTextSize(status).x + ImGui::CalcTextSize(ui::icon::kPause).x + 34.0f * s;
+    const float chip_w = ImGui::CalcTextSize(status).x +
+        (running ? ImGui::CalcTextSize(ui::icon::kPause).x : 0.0f) + 34.0f * s;
     ImGui::SameLine(right_edge - chip_w);
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.0f * s);
-    std::string chip = std::string(paused ? ui::icon::kPause : ui::icon::kResume) + "  " + status;
+    std::string chip = running ? std::string(paused ? ui::icon::kPause : ui::icon::kResume) + "  " + status
+                               : status;
     ui::Badge(chip.c_str(), paused ? ui::color::kGreen : ui::color::kTextDim, paused, s);
     ImGui::Dummy(ImVec2(0, 2.0f * s));
   }
@@ -394,18 +472,22 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     const float right_edge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
     bool resume = false;
     const float button_h = std::max(ImGui::GetFrameHeight() * 1.2f, 44.0f * s);
-    const std::string resume_label = std::string(ui::icon::kResume) + "  Resume";
+    const bool running = !hooks_.game_running || hooks_.game_running();
+    const std::string resume_label = std::string(ui::icon::kResume) +
+        (running ? "  Resume" : "  Start game");
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.235f, 0.878f, 0.627f, 0.85f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui::color::kGreen);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::color::kGreen);
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.03f, 0.07f, 0.05f, 1.0f));
     if (ImGui::Button(resume_label.c_str(), ImVec2(190.0f * s, button_h))) resume = true;
     ImGui::PopStyleColor(4);
-    ImGui::SameLine();
-    const std::string reset_label = std::string(ui::icon::kReset) + "  Reset section";
-    if (ImGui::Button(reset_label.c_str(), ImVec2(0, button_h))) ResetSection(section_);
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-      ImGui::SetTooltip("Put every setting on this page back to its default.");
+    if (section_ != 6) {
+      ImGui::SameLine();
+      const std::string reset_label = std::string(ui::icon::kReset) + "  Reset section";
+      if (ImGui::Button(reset_label.c_str(), ImVec2(0, button_h))) ResetSection(section_);
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        ImGui::SetTooltip("Put every setting on this page back to its default.");
+    }
     if (hooks_.on_quit) {
       // Two clicks: the first arms it, so a stray click cannot end a mission.
       ImGui::SameLine();
@@ -1300,6 +1382,146 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
     ImGui::TextDisabled("Settings file: %s", config_path_.string().c_str());
   }
 
+  // ---- Map Lab / mission control ------------------------------------------------------
+  bool DrawMapLab() {
+    bool file_dialog_open = false;
+    {
+      std::lock_guard lock(map_script_dialog_->mutex);
+      file_dialog_open = map_script_dialog_->open;
+      if (map_script_dialog_->selected) {
+        if (map_script_dialog_->selected->size() < map_script_path_.size()) {
+          std::snprintf(map_script_path_.data(), map_script_path_.size(), "%s",
+                        map_script_dialog_->selected->c_str());
+          map_feedback_.clear();
+        } else {
+          map_feedback_ = "Script path is too long for the in-game menu.";
+        }
+        map_script_dialog_->selected.reset();
+      }
+    }
+    ui::SectionHeading("Map Lab", metrics_);
+    const std::string mission = edf::MissionLabel(console::CurrentMissionId());
+    const bool running = !hooks_.game_running || hooks_.game_running();
+    ImGui::TextDisabled("Last loaded mission: %s", mission.c_str());
+    ImGui::TextWrapped("Press F3 during a mission for 3D placement in the rendered city. "
+                       "Use the desktop Map Lab for map asset edits and launch it through the mod loader.");
+    ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+    ui::SectionHeading("Active mod packs", metrics_);
+    if (staged_mods_.empty()) ImGui::TextDisabled("No staged mod manifest was found for this game data folder.");
+    for (const auto& mod : staged_mods_) ImGui::BulletText("%s", mod.c_str());
+    if (!staged_menu_actions_.empty()) {
+      ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+      ui::SectionHeading("Pack actions", metrics_);
+      ImGui::TextWrapped("Actions supplied by the active map packs. Each runs its bundled script in the current mission.");
+      ImGui::BeginDisabled(!running);
+      for (int index = 0; index < static_cast<int>(staged_menu_actions_.size()); ++index) {
+        const auto& action = staged_menu_actions_[index];
+        ImGui::PushID(index);
+        if (ImGui::Button((action.mod_id + " · " + action.label).c_str(),
+                          ImVec2(-1, 42.0f * metrics_.scale))) {
+          if (console::Service::Get().ExecFile(action.script.string(), "map-menu-action")) {
+            ImGui::PopID();
+            ImGui::EndDisabled();
+            return true;
+          }
+          map_feedback_ = "Could not open the pack action script. Check the console log.";
+        }
+        ImGui::PopID();
+      }
+      ImGui::EndDisabled();
+    }
+    if (!staged_mission_scripts_.empty()) {
+      map_mod_script_ = std::clamp(map_mod_script_, 0, static_cast<int>(staged_mission_scripts_.size()) - 1);
+      ImGui::TextWrapped("Run one pack's mission script again. Repeating it may spawn another wave.");
+      ImGui::SetNextItemWidth(280.0f * metrics_.scale);
+      if (ImGui::BeginCombo("Pack script##map_lab", staged_mission_scripts_[map_mod_script_].first.c_str())) {
+        for (int index = 0; index < static_cast<int>(staged_mission_scripts_.size()); ++index) {
+          if (ImGui::Selectable(staged_mission_scripts_[index].first.c_str(), index == map_mod_script_))
+            map_mod_script_ = index;
+        }
+        ImGui::EndCombo();
+      }
+      ImGui::BeginDisabled(!running);
+      bool pack_resume = false;
+      if (ImGui::Button("Run selected pack script", ImVec2(0, 42.0f * metrics_.scale))) {
+        const std::string path = staged_mission_scripts_[map_mod_script_].second.string();
+        if (console::Service::Get().ExecFile(path, "map-menu-pack")) pack_resume = true;
+        else map_feedback_ = "Could not open the selected pack script. Check the console log.";
+      }
+      ImGui::EndDisabled();
+      if (pack_resume) return true;
+    }
+    ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+    ui::SectionHeading("Scenario script", metrics_);
+    ImGui::TextWrapped("Run a .cfg script in the current mission. Scripts can contain timed waves and console commands.");
+    ImGui::SetNextItemWidth(-140.0f * metrics_.scale);
+    ImGui::InputText("##map_script", map_script_path_.data(), map_script_path_.size());
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+      ImGui::SetTooltip("Path to a Map Lab .cfg file. The mod loader fills this on launch.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(file_dialog_open);
+    if (ImGui::Button("Browse .cfg##map_script", ImVec2(0, 42.0f * metrics_.scale))) {
+      {
+        std::lock_guard lock(map_script_dialog_->mutex);
+        map_script_dialog_->open = true;
+      }
+      static const SDL_DialogFileFilter filters[] = {{"EDF2027 console script", "cfg"}};
+      SDL_ShowOpenFileDialog(&SettingsDialog::MapScriptFileCallback,
+                             new std::shared_ptr<MapScriptDialogState>(map_script_dialog_),
+                             nullptr, filters, 1, nullptr, false);
+    }
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(!running || !map_script_path_[0]);
+    bool resume = false;
+    if (ImGui::Button("Run script and resume", ImVec2(0, 42.0f * metrics_.scale))) {
+      if (console::Service::Get().ExecFile(map_script_path_.data(), "map-menu")) resume = true;
+      else map_feedback_ = "Could not open the script. Check the path in the console log.";
+    }
+    ImGui::EndDisabled();
+    if (!map_feedback_.empty()) ImGui::TextColored(ui::color::kOrange, "%s", map_feedback_.c_str());
+    ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+    ui::SectionHeading("Quick waves", metrics_);
+    ImGui::TextDisabled("Requires a mission in progress. Waves appear around player 1.");
+    ImGui::BeginDisabled(!running);
+    for (const auto& [label, command] : std::array<std::pair<const char*, const char*>, 3>{{
+             {"Ant patrol", "spawn ant 8 35"}, {"Spider pack", "spawn spider 4 45"},
+             {"UFO flyover", "spawn ufo 2 70"}}}) {
+      if (ImGui::Button(label, ImVec2(0, 42.0f * metrics_.scale))) {
+        console::Service::Get().Submit(command, "map-menu");
+        resume = true;
+      }
+      ImGui::SameLine();
+    }
+    ImGui::EndDisabled();
+    ImGui::NewLine();
+    ui::SectionHeading("Custom wave", metrics_);
+    static constexpr std::array<const char*, 12> wave_types = {
+        "ant", "redant", "spider", "ufo", "carrier", "hector",
+        "queen", "spiderlord", "anthill", "walker", "monster", "civilian"};
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    ImGui::Combo("Type##map_wave", &map_wave_type_, wave_types.data(),
+                 static_cast<int>(wave_types.size()));
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    if (ImGui::InputInt("Count##map_wave", &map_wave_count_, 1, 10))
+      map_wave_count_ = std::clamp(map_wave_count_, 1, 2000);
+    ImGui::SetNextItemWidth(180.0f * metrics_.scale);
+    ImGui::SliderFloat("Distance##map_wave", &map_wave_distance_, 0.0f, 200.0f,
+                       "%.0f units", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::BeginDisabled(!running);
+    if (ImGui::Button("Spawn custom wave", ImVec2(0, 42.0f * metrics_.scale))) {
+      const std::string command = std::string("spawn ") + wave_types[map_wave_type_] + " " +
+          std::to_string(map_wave_count_) + " " + std::to_string(map_wave_distance_);
+      console::Service::Get().Submit(command, "map-menu");
+      resume = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::Dummy(ImVec2(0, 8.0f * metrics_.scale));
+    const std::string pad_port = Get("edf_net_pad_port");
+    ImGui::TextDisabled("LAN player 2: %s", pad_port.empty() || pad_port == "0" ? "disabled" :
+                        ("UDP port " + pad_port).c_str());
+    return resume;
+  }
+
   // ---- Reset ---------------------------------------------------------------------------
   void ResetOne(const std::string& cvar) {
     if (Exists(cvar)) ApplyOne(cvar, Default(cvar));
@@ -1353,10 +1575,11 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
         ResetOne("edf_menu_mute_audio");
         ResetOne("edf_menu_pause_audio_engine");
         break;
-      default:
+      case 5:
         for (const char* cvar : {"edf_menu_pause", "edf_native_gpu_timings", "edf_frametime_log", "edf_trace_input"})
           ResetOne(cvar);
         break;
+      default: break;
     }
   }
 
@@ -1435,6 +1658,22 @@ class SettingsDialog final : public rex::ui::ImGuiDialog {
   int custom_w_ = 1280, custom_h_ = 720, render_custom_w_ = 1920, render_custom_h_ = 1080;
   float pending_menu_scale_ = 0;
   std::string focus_help_;
+  std::array<char, 1024> map_script_path_{};
+  std::shared_ptr<MapScriptDialogState> map_script_dialog_ = std::make_shared<MapScriptDialogState>();
+  int map_wave_type_ = 0;
+  int map_wave_count_ = 8;
+  float map_wave_distance_ = 35.0f;
+  std::vector<std::string> staged_mods_;
+  std::vector<std::string> staged_mod_ids_;
+  std::vector<std::pair<std::string, std::filesystem::path>> staged_mission_scripts_;
+  struct StagedMenuAction {
+    std::string mod_id;
+    std::string label;
+    std::filesystem::path script;
+  };
+  std::vector<StagedMenuAction> staged_menu_actions_;
+  int map_mod_script_ = 0;
+  std::string map_feedback_;
   settings::RevertCountdown revert_;
   std::function<void()> revert_action_;
   std::string revert_what_;

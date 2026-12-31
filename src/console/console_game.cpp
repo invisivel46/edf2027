@@ -47,6 +47,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <numbers>
 #include <random>
@@ -75,6 +77,10 @@ REX_EXTERN(sub_820B3818);  // map artifact: destroy children (MB_Destp)
 REX_EXTERN(sub_8210FF78);  // ordinary explosion effect
 
 namespace edf::console {
+namespace {
+std::string& MapLabDraftPath() { static std::string path; return path; }
+}
+void SetMapLabDraftPath(std::string path) { MapLabDraftPath() = std::move(path); }
 namespace {
 // ---- Guest addresses -------------------------------------------------------------------
 constexpr uint32_t kCorePointer = 0x8257C030;        // clCore*
@@ -130,6 +136,25 @@ constexpr SpawnType kTypes[] = {
     {"civilian", "PeopleM01", "civilian, man (30)", 3, "clFriendPeople"},
     {"civilianf", "PeopleF01", "civilian, woman (30)", 3, "clFriendPeople"},
 };
+// Disc assets that the original Bat scripts create with their `object` command.
+// Keep this list explicit: arbitrary paths would let a typo reach the guest loader.
+constexpr SpawnType kPlaceTypes[] = {
+    {"rock", "Rock", "rock", -1, nullptr},
+    {"tank", "Tank", "tank", -1, nullptr},
+    {"soldier", "FriendSoldier01", "EDF soldier", -1, nullptr},
+    {"helicopter", "Helicopter_01", "helicopter", -1, nullptr},
+    {"bike", "Bike", "bike", -1, nullptr},
+};
+const SpawnType* FindPlaceType(std::string_view name) {
+  for (const auto& type : kPlaceTypes)
+    if (Lower(name) == Lower(type.name) || Lower(name) == Lower(type.sgo)) return &type;
+  return nullptr;
+}
+std::vector<std::string> PlaceNames() {
+  std::vector<std::string> names;
+  for (const auto& type : kPlaceTypes) names.push_back(type.name);
+  return names;
+}
 const SpawnType* FindType(std::string_view name) {
   for (const auto& type : kTypes)
     if (Lower(name) == Lower(type.name) || Lower(name) == Lower(type.sgo)) return &type;
@@ -414,7 +439,8 @@ void Spawn(Invocation& in) {
   float base_y = origin.y;
   if (in.count() >= 5) {
     base_y = float(in.number(3));
-    spots = Rings(float(in.number(2)), float(in.number(4)), 0.0f, count, heading);
+    spots = Rings(float(in.number(2)), float(in.number(4)), 0.0f, count, heading,
+                  in.has(5) ? float(in.number(5)) : 5.0f);
   } else {
     const float distance = in.has(2) ? float(in.number(2)) : 30.0f;
     if (count == 1) spots.push_back({origin.x + std::sin(heading) * distance, origin.z + std::cos(heading) * distance});
@@ -622,6 +648,19 @@ void Pos(Invocation& in) {
                m.F32(player + 592), m.F32(player + 596), player));
 }
 
+void Players(Invocation& in) {
+  auto& ctx = *static_cast<ExecContext*>(in.host());
+  const GuestMemory m(ctx.frame->base);
+  int count = 0;
+  for (const uint32_t object : FactionObjects(m, 0)) {
+    if (m.ClassName(object) != "clPlayerObject") continue;
+    const Vec3 p = Position(m, object);
+    in.Print(Fmt("players: #%d object=0x%08X pos=%.1f %.1f %.1f health=%.0f/%.0f",
+                 ++count, object, p.x, p.y, p.z, m.F32(object + 592), m.F32(object + 596)));
+  }
+  in.Print(Fmt("players: %d live player object%s", count, count == 1 ? "" : "s"));
+}
+
 void Teleport(Invocation& in) {
   auto& ctx = *static_cast<ExecContext*>(in.host());
   const GuestMemory m(ctx.frame->base);
@@ -691,17 +730,35 @@ bool GameInMission(EngineFrame& frame) {
   return player && !m.U8(player + 624);
 }
 
+bool GamePlayerNear(EngineFrame& frame, float x, float z, float radius) {
+  const GuestMemory m(frame.base);
+  for (const uint32_t object : FactionObjects(m, 0)) {
+    if (m.ClassName(object) != "clPlayerObject" || m.U8(object + 624)) continue;
+    const Vec3 position = Position(m, object);
+    if (!std::isfinite(position.x) || !std::isfinite(position.z)) continue;
+    const double dx = double(position.x) - x, dz = double(position.z) - z;
+    if (dx * dx + dz * dz <= double(radius) * radius) return true;
+  }
+  return false;
+}
+
+int GameEnemyCount(EngineFrame& frame) {
+  const GuestMemory m(frame.base);
+  return static_cast<int>(FactionObjects(m, 1).size());
+}
+
 void RegisterGameCommands(Registry& r) {
   static bool ticking = false;
   if (!ticking) { AddEngineTick(GameTick); ticking = true; }
   const auto on_off = [] { return std::vector<std::string>{"on", "off"}; };
-  r.Add({.name = "spawn", .usage = "spawn <type|list> [count] [distance | x y z]",
-         .help = "Create enemies around the player (a ring at distance, default 30) or at x y z",
+  r.Add({.name = "spawn", .usage = "spawn <type|list> [count] [distance | x y z [spacing]]",
+         .help = "Create enemies around the player or at x y z; fixed waves use ring spacing (default 5)",
          .args = {{.name = "type", .type = ArgType::Choice, .choices = [] { return TypeNames(true); }},
                   {.name = "count", .type = ArgType::Int, .optional = true, .min = 1, .max = 2000},
                   {.name = "distance|x", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
-                  {.name = "z", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+                  {.name = "z", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000},
+                  {.name = "spacing", .type = ArgType::Float, .optional = true, .min = 0.5, .max = 100}},
          .flags = kEngine | kCheat,
          .validate = [](const std::vector<std::string>& args) -> std::string {
            if (!args.empty() && Lower(args[0]) == "list") return args.size() == 1 ? "" : "spawn list takes no arguments";
@@ -716,6 +773,88 @@ void RegisterGameCommands(Registry& r) {
              return;
            }
            Spawn(in);
+         }});
+  r.Add({.name = "place", .usage = "place <asset> <x> <y> <z> [yaw]",
+         .help = "Place one disc object at exact coordinates; yaw is in degrees",
+         .args = {{.name = "asset", .type = ArgType::Choice, .choices = PlaceNames},
+                  {.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "yaw", .type = ArgType::Float, .optional = true, .min = -3600, .max = 3600}},
+         .flags = kEngine | kCheat | kMission,
+         .handler = [](Invocation& in) {
+           const SpawnType* type = FindPlaceType(in.str(0));
+           if (!type) { in.Error("place: unknown disc object"); return; }
+           const SpawnType chosen = *type;
+           const float x = float(in.number(1)), y = float(in.number(2)), z = float(in.number(3));
+           const float yaw = in.has(4) ? float(in.number(4)) * std::numbers::pi_v<float> / 180.0f : 0.0f;
+           in.Print(Fmt("place: %s queued at %.1f %.1f %.1f", chosen.sgo, x, y, z));
+           AddJob({std::string("place ") + chosen.name, [=](GuestCalls& g, EngineFrame& frame) {
+                     const GuestMemory mem(frame.base);
+                     if (!GameInMission(frame) || !EngineIdle(mem)) return true;
+                     const uint32_t object = CreateObject(g, chosen, x, y, z, yaw, true);
+                     if (object) Spawned().insert(object);
+                     Service::Get().Print(object ? Severity::kOk : Severity::kWarn,
+                                          Fmt("place %s: %s at tick %llu", chosen.name,
+                                              object ? "created" : "failed",
+                                              static_cast<unsigned long long>(frame.tick)));
+                     return true;
+                   }});
+         }});
+  r.Add({.name = "placeview", .usage = "placeview <asset> [distance]",
+         .help = "Place a disc object on the ground ahead of the camera and append it to the Map Lab draft",
+         .args = {{.name = "asset", .type = ArgType::Choice, .choices = PlaceNames},
+                  {.name = "distance", .type = ArgType::Float, .optional = true, .min = 2, .max = 500}},
+         .flags = kEngine | kCheat | kMission,
+         .handler = [](Invocation& in) {
+           const SpawnType* type = FindPlaceType(in.str(0));
+           if (!type) { in.Error("placeview: unknown disc object"); return; }
+           const auto& ctx = *static_cast<ExecContext*>(in.host());
+           const GuestMemory m(ctx.frame->base);
+           const uint32_t camera = FindCamera(m);
+           if (!GuestMemory::Heap(camera, 480)) { in.Error("placeview: camera unavailable"); return; }
+           const float cx = m.F32(camera + 464), cy = m.F32(camera + 468), cz = m.F32(camera + 472);
+           const float fx = m.F32(camera + 448), fz = m.F32(camera + 456);
+           const float length = std::hypot(fx, fz);
+           if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(cz) ||
+               !std::isfinite(length) || length < 0.01f) {
+             in.Error("placeview: camera transform unavailable"); return;
+           }
+           const float distance = in.has(1) ? float(in.number(1)) : 15.0f;
+           const float x = cx + fx / length * distance, z = cz + fz / length * distance;
+           const float yaw = std::atan2(fx, fz);
+           const SpawnType chosen = *type;
+           AddJob({std::string("placeview ") + chosen.name, [=](GuestCalls& g, EngineFrame& frame) {
+                     const GuestMemory mem(frame.base);
+                     if (!GameInMission(frame) || !EngineIdle(mem)) return true;
+                     bool hit = false;
+                     const float y = GroundY(g, x, cy, z, &hit);
+                     if (!hit) {
+                       Service::Get().Print(Severity::kWarn, "placeview: no ground at target; nothing placed");
+                       return true;
+                     }
+                     const uint32_t object = CreateObject(g, chosen, x, y, z, yaw, true);
+                     if (!object) {
+                       Service::Get().Print(Severity::kWarn, "placeview: game could not create object");
+                       return true;
+                     }
+                     Spawned().insert(object);
+                     const std::filesystem::path draft_path(MapLabDraftPath());
+                     std::error_code directory_error;
+                     if (!draft_path.empty())
+                       std::filesystem::create_directories(draft_path.parent_path(), directory_error);
+                     std::ofstream draft;
+                     if (!draft_path.empty() && !directory_error) draft.open(draft_path, std::ios::app);
+                     if (draft) {
+                       draft << "place " << chosen.name << ' ' << x << ' ' << y << ' ' << z << ' '
+                             << yaw * 180.0f / std::numbers::pi_v<float> << '\n';
+                       draft.flush();
+                     }
+                     Service::Get().Print(draft ? Severity::kOk : Severity::kWarn,
+                                          Fmt("placeview %s: %.2f %.2f %.2f (%s)", chosen.name, x, y, z,
+                                              draft ? "saved to Map Lab draft" : "placed but could not save draft"));
+                     return true;
+                   }});
          }});
   r.Add({.name = "killall", .usage = "killall [type|class|all|spawned] [remove]",
          .help = "Kill every live invader (faction 1), one type, or only console-spawned ones; 'remove' deletes instead",
@@ -755,6 +894,55 @@ void RegisterGameCommands(Registry& r) {
          }});
   r.Add({.name = "pos", .usage = "pos", .help = "Print the player's position, heading and health",
          .flags = kEngine | kMission, .handler = Pos});
+  r.Add({.name = "players", .usage = "players", .help = "List live player objects and positions",
+         .flags = kEngine | kMission, .handler = Players});
+  r.Add({.name = "groundprobe", .usage = "groundprobe <x> <z> [base_y]",
+         .help = "Sweep downward through game collision and report the first hit height",
+         .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                  {.name = "base_y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+         .flags = kEngine | kMission, .handler = [](Invocation& in) {
+           auto& ctx = *static_cast<ExecContext*>(in.host());
+           GuestCalls g(*ctx.frame->ctx, ctx.frame->base);
+           const float x = float(in.number(0)), z = float(in.number(1));
+           const float base_y = in.has(2) ? float(in.number(2)) : 0.0f;
+           bool hit = false;
+           const float y = GroundY(g, x, base_y, z, &hit);
+           in.Print(Fmt("groundprobe: x=%.2f z=%.2f hit=%s y=%.2f", x, z,
+                        hit ? "yes" : "no", y));
+         }});
+  r.Add({.name = "groundscan", .usage = "groundscan <x> <z> [radius] [base_y]",
+          .help = "Sample a 7x7 collision-height grid for Map Lab's log importer",
+          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
+                   {.name = "z", .type = ArgType::Float, .min = -100000, .max = 100000},
+                   {.name = "radius", .type = ArgType::Float, .optional = true, .min = 1, .max = 300},
+                   {.name = "base_y", .type = ArgType::Float, .optional = true, .min = -100000, .max = 100000}},
+          .flags = kEngine | kMission, .handler = [](Invocation& in) {
+            auto& ctx = *static_cast<ExecContext*>(in.host());
+            GuestCalls g(*ctx.frame->ctx, ctx.frame->base);
+            const float x = float(in.number(0)), z = float(in.number(1));
+            const float radius = in.has(2) ? float(in.number(2)) : 30.0f;
+            const float base_y = in.has(3) ? float(in.number(3)) : 0.0f;
+            if (std::abs(x) + radius > 100000.0f || std::abs(z) + radius > 100000.0f) {
+              in.Error("groundscan: grid extends beyond +/-100000 world units");
+              return;
+            }
+            in.Print(Fmt("groundscan: begin x=%.2f z=%.2f radius=%.2f base_y=%.2f n=7",
+                         x, z, radius, base_y));
+            int hits = 0;
+            for (int iz = -3; iz <= 3; ++iz) {
+              for (int ix = -3; ix <= 3; ++ix) {
+                const float sx = x + radius * float(ix) / 3.0f;
+                const float sz = z + radius * float(iz) / 3.0f;
+                bool hit = false;
+                const float y = GroundY(g, sx, base_y, sz, &hit);
+                hits += hit;
+                in.Print(Fmt("groundscan: sample x=%.2f z=%.2f hit=%s y=%.2f",
+                             sx, sz, hit ? "yes" : "no", y));
+              }
+            }
+            in.Print(Fmt("groundscan: end samples=49 hits=%d", hits));
+          }});
   r.Add({.name = "teleport", .usage = "teleport <x> <y> <z>", .help = "Move the player (see 'pos')",
          .args = {{.name = "x", .type = ArgType::Float, .min = -100000, .max = 100000},
                   {.name = "y", .type = ArgType::Float, .min = -100000, .max = 100000},

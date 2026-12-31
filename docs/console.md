@@ -77,6 +77,11 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 | `exec <file>` | run a script (see Scripts) |
 | `wait <duration>` | pause this script |
 | `waitmission [timeout] [settle]` | pause this script until a mission is running, then `settle` more (default 2 s) |
+| `mission` | show the last loaded retail mission folder id, such as `M202` |
+| `requiremission M###` | stop the rest of this script if another mission is loaded |
+| `waitnear <x> <z> <radius> [timeout]` | pause a script until any live player enters an X/Z area; timeout 0 waits indefinitely |
+| `whennear <x> <z> <radius> <command...>` | arm one command for any live player entering an X/Z area without pausing later script lines; one shot, up to 128 pending events |
+| `waitclear [max_remaining] [timeout]` | pause until the live invader count is at or below a threshold (default 0); timeout 0 waits indefinitely |
 | `at <time> <command...>` | run a command at a time on the scripted-pad game clock |
 | `alias [name] [line...]` | list aliases, show one, or define one |
 | `unalias <name>` | remove an alias |
@@ -92,11 +97,16 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 
 | command | flags | |
 |---|---|---|
-| `spawn <type\|list> [count] [distance \| x y z]` | engine, cheat | create enemies (below) |
+| `spawn <type\|list> [count] [distance \| x y z [spacing]]` | engine, cheat | create enemies (below) |
+| `place <asset> <x> <y> <z> [yaw]` | engine, mission, cheat | create one disc object at fixed coordinates; yaw is degrees |
+| `placeview <asset> [distance]` | engine, mission, cheat | place ahead of the camera on the ground and save a Map Lab draft command |
 | `killall [type\|class\|all\|spawned] [remove]` | engine, mission, cheat | kill invaders |
 | `god [on\|off]` | engine, cheat | player invulnerable, kept at full health |
 | `ammo [on\|off\|refill]` | engine, cheat | magazines kept full, or refilled once |
 | `pos` | engine, mission | player position, view heading, health |
+| `players` | engine, mission | count and list live player objects, positions, and health |
+| `groundprobe <x> <z> [base_y]` | engine, mission | report the first collision height hit by a downward sweep at X/Z |
+| `groundscan <x> <z> [radius] [base_y]` | engine, mission | log a bounded 7×7 collision-height grid for Map Lab; radius defaults to 30 and is limited to 300 |
 | `teleport <x> <y> <z>` | engine, mission, cheat | move the player |
 | `destroy <radius R \| all \| nearest [n] \| R> [max]` | engine, mission, cheat | collapse buildings |
 | `effects <count> [radius] [scale] [per_tick]` | engine, mission, cheat | explosion effects |
@@ -106,13 +116,20 @@ and no loading screen). *cheat* commands change the game and mark the run (below
 **spawn.** `spawn list` prints the types. With a count and a distance (default 1 and 30)
 the objects stand on a ring of that radius around the player, the first straight ahead
 (in the camera's direction), further rings outwards when one is full; with `x y z` they
-ring that point. Ground types are dropped onto whatever is below them (the scatter
+ring that point. Fixed-position waves put the first enemy at the center, then
+spread the rest in rings. Optional `spacing` sets their separation from 0.5 to
+100 world units; the default is 5. Ground types are dropped onto whatever is below them (the scatter
 natives' sweep, from 1000 units up: a spot inside a building puts them on its roof);
 UFOs appear 30 units and carriers 80 units above the player's height. Each faces the
 player, belongs to the invaders (civilians to faction 3) and starts awake, so it attacks
 at once. Large spawns are spread over ticks, `edf_console_spawn_per_tick` (default 20)
 per tick. The first spawn of a type the mission has not loaded reads its files from
 disc on the engine thread, a visible hitch.
+
+**place.** Accepts `rock`, `tank`, `soldier`, `helicopter`, and `bike`, mapped
+to named `Object/*.Sgo` files from the extracted game. The position is exact;
+the command does not perform a ground sweep. A Map Lab scenario can include
+these commands to create objects when the mission starts.
 
 | type | SGO | what (durability) |
 |---|---|---|
@@ -170,6 +187,13 @@ A script is a text file of commands, one line each (a line may hold several, spl
 `;`). Scripts run on the engine thread, in order; `wait` pauses one for a number of
 ticks without holding anything else up. Several scripts can run at once, each at its
 own pace.
+
+Use `whennear` after `waitmission` for independent area events. For example,
+`whennear 340 -150 30 spawn ant 6 340 0 -150` arms one wave while following
+script lines continue. The command fires once when any live player is inside the
+circle, including if already inside when it is armed. Pending events are
+discarded when the mission ends or changes. The nested command must run
+immediately, such as `spawn`, `place`, or `mark`; a nested `wait` is rejected.
 
 ```
 // stress-ants.cfg
@@ -410,4 +434,5 @@ nothing is queued the cost is a lock and a few loads per engine iteration.
   repeated `killall` clears the waves and ends the mission.
 - The first spawn of a type the mission did not preload loads it synchronously on the
   engine thread (tens to hundreds of milliseconds).
-- Soldiers, vehicles and the mothership cannot be spawned.
+- `spawn` does not offer soldiers, vehicles or the mothership as enemy types;
+  the separate `place` command accepts the listed soldier and vehicle assets.

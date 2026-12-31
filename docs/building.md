@@ -143,6 +143,23 @@ build is not public yet. Until it is, setting the options in
 `edf2017_codegen_fork.toml` to `false` builds with the stock SDK tool, which
 regenerates the stock (slower) code from your own disc (steps below).
 
+For changes to the host C++ only, `-DEDF2027_USE_TRACKED_CODEGEN=ON` compiles
+the checked-in guest sources without running codegen. Configure requires the
+tracked guest files and their manifest inputs to be clean in Git. It fails if
+they have changed, because that would require regeneration by the pinned fork.
+This is useful for building native input, renderer, console, or LAN changes on
+a machine that has the SDK but not the private codegen tool:
+
+```powershell
+cmake --preset win-amd64-release-nopgo -DCMAKE_PREFIX_PATH=<SDK> -DEDF2027_USE_TRACKED_CODEGEN=ON
+cmake --build --preset win-amd64-release-nopgo --target edf2027 --parallel 2
+```
+
+Use a Visual Studio developer shell whose C++ runtime matches the prebuilt
+ReXGlue SDK libraries. On this PC, Visual Studio 2026 Insiders (MSVC 14.50)
+linked the SDK successfully; Visual Studio 2022 Professional (MSVC 14.38)
+left two `__std_find_*_trivial_pos_1` symbols unresolved in `spdlog.lib`.
+
 To regenerate the code, for example after changing `edf2017_overrides.toml`:
 
 1. Edit `edf2017_manifest.toml` so that `game_root` and `file_path` point to
@@ -165,7 +182,7 @@ cmake --build out/build/win-amd64-release --parallel 2
 ctest --test-dir out/build/win-amd64-release --output-on-failure
 ```
 
-That is 81 tests: C++ unit tests, D3D11/D3D12 WARP render tests, and Python
+That is 86 tests: C++ unit tests, D3D11/D3D12 WARP render tests, and Python
 tests of the tools. From the repository root in PowerShell,
 `.\validate-renderer-offline.cmd` runs the renderer regression gate: it
 rebuilds the renderer test targets, runs them, and saves a report under

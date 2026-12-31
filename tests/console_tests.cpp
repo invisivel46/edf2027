@@ -42,6 +42,16 @@ void TestScripts() {
   CHECK(ParseScript("echo last line without newline") == Words({"echo last line without newline"}));
 }
 
+void TestModBlockSkip() {
+  std::deque<std::string> queue{"wait 3s", "spawn ant 8", "modbegin second",
+                                "requiremission M202", "spawn spider 4"};
+  SkipToNextMod(queue);
+  CHECK(queue.size() == 3 && queue.front() == "modbegin second");
+  queue.pop_front();
+  SkipToNextMod(queue);
+  CHECK(queue.empty());
+}
+
 void TestNumbers() {
   CHECK(ParseInt("42") == 42);
   CHECK(ParseInt("-7") == -7);
@@ -232,6 +242,7 @@ void TestAt() {
 int main() {
   TestSplitAndTokenize();
   TestScripts();
+  TestModBlockSkip();
   TestNumbers();
   TestValidation();
   TestRegistryAndAliases();
